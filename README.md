@@ -10,6 +10,7 @@ Android application for a hybrid movie-recap workflow, targeting modern Android 
 - Request a timestamped SRT draft from Gemini, review and edit cue text/timestamps in the app, and export the reviewed SRT independently of recap generation.
 - Generate a Burmese or English recap from supplied notes or Gemini scene-analysis output.
 - Read the recap using the Android TTS voice installed on the device.
+- Export the recap voice as a WAV file and attach the generated WAV as a narration sequence for the next MP4 export; Media3 Composition mixes the narration with the source video's audio.
 - Export reviewed transcript SRT cues after checking cue numbering, timestamp syntax, cue order, overlaps, and empty text; or export a separate recap SRT draft with estimated timings.
 - Read the selected video's duration automatically and use it to prefill the trim end time.
 - Validate trim start/end values against the actual source duration before rendering.
@@ -23,8 +24,8 @@ Android application for a hybrid movie-recap workflow, targeting modern Android 
 - Frame sampling is sparse visual analysis, not continuous scene understanding.
 - Audio transcription and SRT timing depend on Gemini's audio understanding and timestamp estimates; they are not guaranteed word-level forced alignment and must be reviewed.
 - Long audio tracks that exceed the inline request size limit need to be shortened before transcription.
-- Android TTS reads the recap but does not create a replacement voice track mixed into the movie.
-- No multi-track editing timeline, transitions, creative effects, keyframed zoom, or music mixing yet.
+- Narration mixing is newly implemented but still requires real-device validation across TTS engines, source audio channel layouts, and codecs; the narration begins at the start of the selected export interval and is not automatically aligned to individual dialogue.
+- The current composition supports one generated narration overlay, not a user-editable multi-track timeline, transitions, creative effects, keyframed zoom, or independent music tracks.
 - Output settings and trim export need real-device playback/export QA across supported source codecs and devices.
 - A working CI build is not equivalent to device QA or a production release.
 
