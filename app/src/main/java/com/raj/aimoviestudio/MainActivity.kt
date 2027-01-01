@@ -477,7 +477,7 @@ private suspend fun exportTrimmedVideo(context: android.content.Context, uris: L
                 val composition = Composition.Builder(videoSequence, narrationSequence).build()
                 transformer.start(composition, output.absolutePath)
             } else {
-                transformer.start(EditedMediaItemSequence.withAudioAndVideoFrom(timelineItems), output.absolutePath)
+                transformer.start(Composition.Builder(EditedMediaItemSequence.withAudioAndVideoFrom(timelineItems)).build(), output.absolutePath)
             }
         } catch (e: Exception) { output.delete(); if (continuation.isActive) continuation.resumeWithException(e) }
     }
