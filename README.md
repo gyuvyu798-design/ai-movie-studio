@@ -6,6 +6,7 @@ Android application for a hybrid movie-recap workflow, targeting modern Android 
 - Import one or multiple MP4/MKV/MOV clips through Android's document picker and play the first clip with Media3.
 - Arrange an ordered clip list, move clips up/down, remove clips, and concatenate the sequence into a single MP4. The trim range applies to the first clip; subsequent clips are included in full.
 - Store a user-supplied Gemini API key using AndroidX encrypted preferences.
+- Use the Gemini 3.8 Flash model for API connection checks, visual scene analysis, audio transcription, and recap generation.
 - Sample up to eight frames across an imported video and submit them as image inputs to Gemini for visual scene notes.
 - Extract the source audio track and submit it to Gemini for Burmese or English transcription (inline audio request is limited to 13 MB extracted audio).
 - Request a timestamped SRT draft from Gemini, review and edit cue text/timestamps in the app, and export the reviewed SRT independently of recap generation.
