@@ -38,6 +38,8 @@ import androidx.media3.effect.Presentation
 import androidx.media3.effect.ScaleAndRotateTransformation
 import androidx.media3.common.audio.ChannelMixingAudioProcessor
 import androidx.media3.common.audio.ChannelMixingMatrix
+import androidx.media3.common.audio.GainProcessor
+import androidx.media3.common.audio.DefaultGainProvider
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -83,6 +85,8 @@ private fun StudioScreen(prefs: android.content.SharedPreferences) {
     var sourceVolume by remember { mutableFloatStateOf(1.0f) }
     var narrationVolume by remember { mutableFloatStateOf(1.0f) }
     var musicVolume by remember { mutableFloatStateOf(0.25f) }
+    var musicFadeInMs by remember { mutableIntStateOf(1000) }
+    var musicFadeOutMs by remember { mutableIntStateOf(1500) }
     var busy by remember { mutableStateOf(false) }
     var trimStart by remember { mutableStateOf("0") }
     var trimEnd by remember { mutableStateOf("60") }
@@ -180,7 +184,7 @@ private fun StudioScreen(prefs: android.content.SharedPreferences) {
                     val startMs = (trimStart.toLongOrNull() ?: 0L) * 1000L
                     val endMs = (trimEnd.toLongOrNull() ?: 0L) * 1000L
                     require(endMs > startMs) { "End time must be greater than start time." }
-                    val temp = exportTrimmedVideo(context, timelineClips.toList(), startMs, endMs, aspectRatio, outputFps.toIntOrNull() ?: 30, zoom, narrationTrackFile, musicTrackUri, sourceVolume, narrationVolume, musicVolume)
+                    val temp = exportTrimmedVideo(context, timelineClips.toList(), startMs, endMs, aspectRatio, outputFps.toIntOrNull() ?: 30, zoom, narrationTrackFile, musicTrackUri, sourceVolume, narrationVolume, musicVolume, musicFadeInMs.toLong(), musicFadeOutMs.toLong())
                     withContext(Dispatchers.IO) {
                         context.contentResolver.openOutputStream(destination)?.use { output ->
                             temp.inputStream().use { input -> input.copyTo(output) }
@@ -342,6 +346,10 @@ private fun StudioScreen(prefs: android.content.SharedPreferences) {
                     Text(musicTrackUri?.lastPathSegment ?: "Music track selected", style = MaterialTheme.typography.bodySmall)
                     Text("Music volume · ${(musicVolume * 100).toInt()}%")
                     Slider(value = musicVolume, onValueChange = { musicVolume = it }, valueRange = 0f..1.5f)
+                    Text("Music fade in · \${musicFadeInMs / 1000f}s")
+                    Slider(value = musicFadeInMs.toFloat(), onValueChange = { musicFadeInMs = it.toInt() }, valueRange = 0f..5000f)
+                    Text("Music fade out · \${musicFadeOutMs / 1000f}s")
+                    Slider(value = musicFadeOutMs.toFloat(), onValueChange = { musicFadeOutMs = it.toInt() }, valueRange = 0f..5000f)
                     TextButton(enabled = !busy, onClick = { musicTrackUri = null; status = "Background music removed." }) { Text("Remove music track") }
                 }
                 if (narrationTrackFile != null) {
@@ -493,7 +501,7 @@ private fun readVideoDurationSeconds(context: android.content.Context, uri: Uri)
     (readVideoDurationMs(context, uri) / 1000L).coerceAtLeast(1L)
 
 @OptIn(UnstableApi::class)
-private suspend fun exportTrimmedVideo(context: android.content.Context, uris: List<Uri>, startMs: Long, endMs: Long, aspectRatio: String, fps: Int, zoom: String, narrationTrackFile: java.io.File?, musicTrackUri: Uri?, sourceVolume: Float, narrationVolume: Float, musicVolume: Float): java.io.File =
+private suspend fun exportTrimmedVideo(context: android.content.Context, uris: List<Uri>, startMs: Long, endMs: Long, aspectRatio: String, fps: Int, zoom: String, narrationTrackFile: java.io.File?, musicTrackUri: Uri?, sourceVolume: Float, narrationVolume: Float, musicVolume: Float, musicFadeInMs: Long, musicFadeOutMs: Long): java.io.File =
     suspendCancellableCoroutine { continuation ->
         require(uris.isNotEmpty()) { "Add at least one clip to the timeline." }
         val durationMs = readVideoDurationMs(context, uris.first())
@@ -541,7 +549,7 @@ private suspend fun exportTrimmedVideo(context: android.content.Context, uris: L
                     MediaItem.Builder().setUri(musicTrackUri).setClippingConfiguration(
                         MediaItem.ClippingConfiguration.Builder().setStartPositionMs(0L).setEndPositionMs(outputDurationMs).build()
                     ).build()
-                ).setEffects(Effects(createVolumeProcessors(musicVolume), emptyList())).build()
+                ).setEffects(Effects(createVolumeProcessors(musicVolume, outputDurationMs, musicFadeInMs, musicFadeOutMs), emptyList())).build()
                 sequences.add(EditedMediaItemSequence(listOf(musicItem)))
             }
             require(sequences.isNotEmpty()) { "No media sequence to export." }
@@ -550,15 +558,24 @@ private suspend fun exportTrimmedVideo(context: android.content.Context, uris: L
         } catch (e: Exception) { output.delete(); if (continuation.isActive) continuation.resumeWithException(e) }
     }
 
-private fun createVolumeProcessors(volume: Float): List<androidx.media3.common.audio.AudioProcessor> {
+private fun createVolumeProcessors(volume: Float, durationMs: Long = 0L, fadeInMs: Long = 0L, fadeOutMs: Long = 0L): List<androidx.media3.common.audio.AudioProcessor> {
+    val processors = mutableListOf<androidx.media3.common.audio.AudioProcessor>()
     val gain = volume.coerceIn(0f, 1.5f)
-    if (gain == 1f) return emptyList()
-    val processor = ChannelMixingAudioProcessor()
-    for (channels in 1..6) {
-        val matrix = ChannelMixingMatrix.create(channels, channels).scaleBy(gain)
-        processor.putChannelMixingMatrix(matrix)
+    if (gain != 1f) {
+        val mixer = ChannelMixingAudioProcessor()
+        for (channels in 1..6) mixer.putChannelMixingMatrix(ChannelMixingMatrix.create(channels, channels).scaleBy(gain))
+        processors.add(mixer)
     }
-    return listOf(processor)
+    val safeDurationMs = durationMs.coerceAtLeast(0L)
+    val safeFadeInMs = fadeInMs.coerceAtLeast(0L).coerceAtMost(safeDurationMs / 2L)
+    val safeFadeOutMs = fadeOutMs.coerceAtLeast(0L).coerceAtMost(safeDurationMs / 2L)
+    if (safeDurationMs > 0L && (safeFadeInMs > 0L || safeFadeOutMs > 0L)) {
+        val builder = DefaultGainProvider.Builder(1f)
+        if (safeFadeInMs > 0L) builder.addFadeAt(0L, safeFadeInMs * 1000L, DefaultGainProvider.FADE_IN_LINEAR)
+        if (safeFadeOutMs > 0L) builder.addFadeAt((safeDurationMs - safeFadeOutMs) * 1000L, safeFadeOutMs * 1000L, DefaultGainProvider.FADE_OUT_LINEAR)
+        processors.add(GainProcessor(builder.build()))
+    }
+    return processors
 }
 
 private fun testGemini(key: String): String {
