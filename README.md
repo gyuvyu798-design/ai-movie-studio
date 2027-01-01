@@ -8,14 +8,20 @@ Android application for a hybrid movie-recap workflow, targeting modern Android 
 - Sample up to eight frames across an imported video and submit them as image inputs to Gemini for visual scene notes.
 - Generate a Burmese or English recap from supplied notes or Gemini scene-analysis output.
 - Read the recap using the Android TTS voice installed on the device.
-- Export a draft SRT file.
+- Export a draft SRT file (estimated timings only).
+- Trim a selected video interval and export MP4 using Media3 Transformer.
+- Select a 9:16 (1080×1920) or 16:9 (1920×1080) output canvas with crop-to-fill.
+- Set a 30 or 60 fps maximum output frame rate; the exporter does not invent extra frames when source footage is lower frame rate.
 
 ## Known limitations — not yet complete
 - Frame sampling is sparse visual analysis, not continuous scene understanding.
 - No soundtrack transcription, diarization, or translation of spoken dialogue yet.
 - SRT timing is estimated from text length and is not aligned to original speech or video timestamps.
 - Android TTS reads the recap but does not create a replacement voice track mixed into the movie.
-- No multi-track editing timeline, transitions, effects, crop/zoom controls, or final 1080p MP4 rendering yet.
+- No soundtrack transcription, speech diarization, translation, or subtitle timing aligned to speech yet.
+- Android TTS reads the recap but does not create a replacement voice track mixed into the movie.
+- No multi-track editing timeline, transitions, creative effects, keyframed zoom, or music mixing yet.
+- Output settings and trim export need real-device playback/export QA across supported source codecs and devices.
 - A working CI build is not equivalent to device QA or a production release.
 
 ## Build
