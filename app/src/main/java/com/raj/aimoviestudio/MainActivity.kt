@@ -555,7 +555,7 @@ private fun createVolumeProcessors(volume: Float): List<androidx.media3.common.a
     if (gain == 1f) return emptyList()
     val processor = ChannelMixingAudioProcessor()
     for (channels in 1..6) {
-        val matrix = ChannelMixingMatrix.createForConstantPower(channels, channels).scaleBy(gain)
+        val matrix = ChannelMixingMatrix.create(channels, channels).scaleBy(gain)
         processor.putChannelMixingMatrix(matrix)
     }
     return listOf(processor)
