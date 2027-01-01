@@ -34,6 +34,7 @@ import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.Effects
 import androidx.media3.effect.Presentation
+import androidx.media3.effect.ScaleAndRotateTransformation
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -73,6 +74,7 @@ private fun StudioScreen(prefs: android.content.SharedPreferences) {
     var trimStart by remember { mutableStateOf("0") }
     var trimEnd by remember { mutableStateOf("60") }
     var aspectRatio by remember { mutableStateOf("9:16") }
+    var zoom by remember { mutableStateOf("100%") }
     var outputFps by remember { mutableStateOf("30") }
     var language by remember { mutableStateOf("မြန်မာ") }
     var languageMenu by remember { mutableStateOf(false) }
@@ -119,7 +121,7 @@ private fun StudioScreen(prefs: android.content.SharedPreferences) {
                     val startMs = (trimStart.toLongOrNull() ?: 0L) * 1000L
                     val endMs = (trimEnd.toLongOrNull() ?: 0L) * 1000L
                     require(endMs > startMs) { "End time must be greater than start time." }
-                    val temp = exportTrimmedVideo(context, videoUri!!, startMs, endMs, aspectRatio, outputFps.toIntOrNull() ?: 30)
+                    val temp = exportTrimmedVideo(context, videoUri!!, startMs, endMs, aspectRatio, outputFps.toIntOrNull() ?: 30, zoom)
                     withContext(Dispatchers.IO) {
                         context.contentResolver.openOutputStream(destination)?.use { output ->
                             temp.inputStream().use { input -> input.copyTo(output) }
@@ -209,6 +211,12 @@ private fun StudioScreen(prefs: android.content.SharedPreferences) {
                         }
                     }
                 }
+                Text("Crop zoom", style = MaterialTheme.typography.labelMedium)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    listOf("100%", "125%", "150%").forEach { option ->
+                        FilterChip(selected = zoom == option, onClick = { zoom = option }, label = { Text(option) })
+                    }
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     OutlinedTextField(value = trimStart, onValueChange = { trimStart = it.filter(Char::isDigit) },
                         label = { Text("Start (seconds)") }, modifier = Modifier.weight(1f), singleLine = true)
@@ -281,7 +289,7 @@ private fun StudioScreen(prefs: android.content.SharedPreferences) {
                         }) { Text("Play voice") }
                     }
                 }
-                Text("Implemented: video import/playback, Gemini visual scene analysis, recap generation, Android TTS preview, draft SRT, and trimmed MP4 export. The trim export now applies a 9:16 or 16:9 canvas and a 30/60 fps maximum frame-rate setting. It does not yet add synchronised dubbing, speech-timed subtitles, transitions, creative effects, or a multi-track timeline.", style = MaterialTheme.typography.bodySmall)
+                Text("Implemented: video import/playback, Gemini visual scene analysis, recap generation, Android TTS preview, draft SRT, and trimmed MP4 export. The trim export now applies a 9:16 or 16:9 canvas, 100/125/150% crop zoom, and a 30/60 fps maximum frame-rate setting. It does not yet add synchronised dubbing, speech-timed subtitles, transitions, creative effects, or a multi-track timeline.", style = MaterialTheme.typography.bodySmall)
             }
         }
     }
@@ -356,7 +364,7 @@ private fun readVideoDurationSeconds(context: android.content.Context, uri: Uri)
     (readVideoDurationMs(context, uri) / 1000L).coerceAtLeast(1L)
 
 @OptIn(UnstableApi::class)
-private suspend fun exportTrimmedVideo(context: android.content.Context, uri: Uri, startMs: Long, endMs: Long, aspectRatio: String, fps: Int): java.io.File =
+private suspend fun exportTrimmedVideo(context: android.content.Context, uri: Uri, startMs: Long, endMs: Long, aspectRatio: String, fps: Int, zoom: String): java.io.File =
     suspendCancellableCoroutine { continuation ->
         val durationMs = readVideoDurationMs(context, uri)
         require(startMs >= 0L) { "Start time cannot be negative." }
@@ -370,7 +378,12 @@ private suspend fun exportTrimmedVideo(context: android.content.Context, uri: Ur
         val targetWidth = if (aspectRatio == "9:16") 1080 else 1920
         val targetHeight = if (aspectRatio == "9:16") 1920 else 1080
         val presentation = Presentation.createForWidthAndHeight(targetWidth, targetHeight, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP)
-        val effects = Effects(emptyList(), listOf(presentation))
+        val zoomFactor = when (zoom) { "125%" -> 1.25f; "150%" -> 1.5f; else -> 1.0f }
+        val videoEffects = buildList {
+            add(presentation)
+            if (zoomFactor > 1.0f) add(ScaleAndRotateTransformation.Builder().setScale(zoomFactor, zoomFactor).build())
+        }
+        val effects = Effects(emptyList(), videoEffects)
         val edited = EditedMediaItem.Builder(item).setEffects(effects).setFrameRate(fps).build()
         val transformer = Transformer.Builder(context).addListener(object : Transformer.Listener {
             override fun onCompleted(composition: Composition, exportResult: ExportResult) {
