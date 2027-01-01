@@ -15,6 +15,8 @@ Android application for a hybrid movie-recap workflow, targeting modern Android 
 - Validate trim start/end values against the actual source duration before rendering.
 - Trim a selected video interval and export MP4 using Media3 Transformer.
 - Select a 9:16 (1080×1920) or 16:9 (1920×1080) output canvas with crop-to-fill.
+- Adjust crop zoom to 100%, 125%, or 150% for the exported video.
+- Mask the Gemini API key in the settings field, with an explicit show/hide control.
 - Set a 30 or 60 fps maximum output frame rate; the exporter does not invent extra frames when source footage is lower frame rate.
 
 ## Known limitations — not yet complete
