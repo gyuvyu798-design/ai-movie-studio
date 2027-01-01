@@ -255,7 +255,11 @@ private fun StudioScreen(prefs: android.content.SharedPreferences) {
                 if (audioTranscript.isNotBlank()) {
                     Text("AUDIO TRANSCRIPT", style = MaterialTheme.typography.titleMedium)
                     Text(audioTranscript)
-                    Text(if (subtitleDraft.isNotBlank()) "Timestamped SRT draft ready for export." else "No SRT cues were returned; export will use estimated recap timings.", style = MaterialTheme.typography.bodySmall)
+                    Text(if (subtitleDraft.isNotBlank()) "Timestamped SRT draft ready for review and export." else "No SRT cues were returned; recap subtitles use estimated timings.", style = MaterialTheme.typography.bodySmall)
+                }
+                if (subtitleDraft.isNotBlank()) {
+                    OutlinedButton(enabled = !busy, onClick = { subtitleSaver.launch("Raj-Timed-Subtitles.srt") },
+                        modifier = Modifier.fillMaxWidth()) { Text("Export reviewed timed SRT") }
                 }
                 if (recap.isNotBlank()) {
                     Text("RECAP SCRIPT", style = MaterialTheme.typography.titleMedium)
@@ -267,7 +271,6 @@ private fun StudioScreen(prefs: android.content.SharedPreferences) {
                             if (result != null && result >= TextToSpeech.LANG_AVAILABLE) tts.value?.speak(recap, TextToSpeech.QUEUE_FLUSH, null, "raj-recap")
                             else status = "Voice not available. Install this language in Android TTS settings."
                         }) { Text("Play voice") }
-                        OutlinedButton(onClick = { subtitleSaver.launch("Raj-Recap.srt") }) { Text("Export SRT") }
                     }
                 }
                 Text("Implemented: video import/playback, Gemini visual scene analysis, recap generation, Android TTS preview, draft SRT, and trimmed MP4 export. The trim export now applies a 9:16 or 16:9 canvas and a 30/60 fps maximum frame-rate setting. It does not yet add synchronised dubbing, speech-timed subtitles, transitions, creative effects, or a multi-track timeline.", style = MaterialTheme.typography.bodySmall)
