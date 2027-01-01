@@ -500,7 +500,8 @@ private suspend fun exportTrimmedVideo(context: android.content.Context, uris: L
                 ).build()
                 sequences.add(EditedMediaItemSequence(listOf(musicItem)))
             }
-            val composition = Composition.Builder(*sequences.toTypedArray()).build()
+            require(sequences.isNotEmpty()) { "No media sequence to export." }
+            val composition = Composition.Builder(sequences.first(), *sequences.drop(1).toTypedArray()).build()
             transformer.start(composition, output.absolutePath)
         } catch (e: Exception) { output.delete(); if (continuation.isActive) continuation.resumeWithException(e) }
     }
