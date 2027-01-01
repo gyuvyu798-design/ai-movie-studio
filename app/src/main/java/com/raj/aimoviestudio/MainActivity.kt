@@ -113,6 +113,35 @@ private fun StudioScreen(prefs: android.content.SharedPreferences) {
             }.onSuccess { status = "Subtitle file saved." }.onFailure { status = "Subtitle save failed: ${it.message}" }
         }
     }
+    val voiceSaver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("audio/wav")) { destination ->
+        if (destination != null && recap.isNotBlank()) {
+            busy = true
+            status = "Synthesising recap voice audio…"
+            scope.launch {
+                val temp = java.io.File(context.cacheDir, "raj-voice-" + System.currentTimeMillis() + ".wav")
+                try {
+                    val locale = if (language == "မြန်မာ") Locale("my", "MM") else Locale.US
+                    val engine = tts.value ?: throw IllegalStateException("Text-to-speech engine is not ready.")
+                    val result = engine.setLanguage(locale)
+                    require(result != TextToSpeech.LANG_MISSING_DATA && result != TextToSpeech.LANG_NOT_SUPPORTED) {
+                        "Selected voice is not installed. Install it in Android Text-to-speech settings."
+                    }
+                    synthesizeSpeechToFile(engine, recap, temp)
+                    withContext(Dispatchers.IO) {
+                        context.contentResolver.openOutputStream(destination)?.use { output ->
+                            temp.inputStream().use { input -> input.copyTo(output) }
+                        } ?: throw IllegalStateException("Could not open destination file")
+                    }
+                    status = "Recap voice audio exported. This is a separate audio file; it has not yet been mixed into the video."
+                } catch (e: Exception) {
+                    status = "Voice export failed: " + (e.message ?: "Unknown error")
+                } finally {
+                    temp.delete()
+                    busy = false
+                }
+            }
+        }
+    }
     val videoSaver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("video/mp4")) { destination ->
         if (destination != null && videoUri != null) {
             busy = true
@@ -283,16 +312,19 @@ private fun StudioScreen(prefs: android.content.SharedPreferences) {
                 if (recap.isNotBlank()) {
                     Text("RECAP SCRIPT", style = MaterialTheme.typography.titleMedium)
                     Text(recap)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                         Button(onClick = {
                             val locale = if (language == "မြန်မာ") Locale("my", "MM") else Locale.US
                             val result = tts.value?.setLanguage(locale)
                             if (result != null && result >= TextToSpeech.LANG_AVAILABLE) tts.value?.speak(recap, TextToSpeech.QUEUE_FLUSH, null, "raj-recap")
                             else status = "Voice not available. Install this language in Android TTS settings."
-                        }) { Text("Play voice") }
+                        }, modifier = Modifier.weight(1f)) { Text("Play voice") }
+                        OutlinedButton(enabled = !busy, onClick = {
+                            voiceSaver.launch("Raj-Recap-Voice.wav")
+                        }, modifier = Modifier.weight(1f)) { Text("Export voice audio") }
                     }
                 }
-                Text("Implemented: video import/playback, Gemini visual scene analysis, recap generation, Android TTS preview, draft SRT, and trimmed MP4 export. The trim export now applies a 9:16 or 16:9 canvas, 100/125/150% crop zoom, and a 30/60 fps maximum frame-rate setting. It does not yet add synchronised dubbing, speech-timed subtitles, transitions, creative effects, or a multi-track timeline.", style = MaterialTheme.typography.bodySmall)
+                Text("Implemented: video import/playback, Gemini visual scene analysis, recap generation, Android TTS preview and separate voice-audio export, draft SRT, and trimmed MP4 export. The trim export now applies a 9:16 or 16:9 canvas, 100/125/150% crop zoom, and a 30/60 fps maximum frame-rate setting. It does not yet add synchronised dubbing, speech-timed subtitles, transitions, creative effects, or a multi-track timeline.", style = MaterialTheme.typography.bodySmall)
             }
         }
     }
@@ -479,6 +511,36 @@ private fun generateRecap(key: String, notes: String, language: String): String 
         return root.getJSONArray("candidates").getJSONObject(0).getJSONObject("content")
             .getJSONArray("parts").getJSONObject(0).getString("text")
     }
+}
+
+private suspend fun synthesizeSpeechToFile(
+    engine: TextToSpeech,
+    text: String,
+    output: java.io.File
+): java.io.File = suspendCancellableCoroutine { continuation ->
+    val utteranceId = "raj-file-" + System.currentTimeMillis()
+    engine.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
+        override fun onStart(utteranceId: String?) {}
+        override fun onDone(id: String?) {
+            if (id == utteranceId && continuation.isActive) continuation.resume(output)
+        }
+        @Deprecated("Deprecated in Android API")
+        override fun onError(id: String?) {
+            if (id == utteranceId && continuation.isActive) {
+                continuation.resumeWithException(IllegalStateException("Text-to-speech synthesis failed."))
+            }
+        }
+        override fun onError(id: String?, errorCode: Int) {
+            if (id == utteranceId && continuation.isActive) {
+                continuation.resumeWithException(IllegalStateException("Text-to-speech synthesis failed (code " + errorCode + ")."))
+            }
+        }
+    })
+    val result = engine.synthesizeToFile(text, android.os.Bundle(), output, utteranceId)
+    if (result == TextToSpeech.ERROR && continuation.isActive) {
+        continuation.resumeWithException(IllegalStateException("Text-to-speech engine rejected the synthesis request."))
+    }
+    continuation.invokeOnCancellation { output.delete() }
 }
 
 private fun validateSrt(content: String): String? {
