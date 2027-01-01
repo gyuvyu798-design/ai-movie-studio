@@ -245,6 +245,13 @@ private fun StudioScreen(prefs: android.content.SharedPreferences) {
                     }
                 }, modifier = Modifier.fillMaxWidth()) { Text(if (busy) "Working…" else "Generate AI recap") }
                 Text(status, style = MaterialTheme.typography.bodySmall)
+                if (subtitleDraft.isNotBlank()) {
+                    Text("EDIT TIMED SUBTITLES (SRT)", style = MaterialTheme.typography.titleMedium)
+                    OutlinedTextField(value = subtitleDraft, onValueChange = { subtitleDraft = it },
+                        label = { Text("Review and correct subtitle timestamps and text") },
+                        minLines = 6, modifier = Modifier.fillMaxWidth())
+                    Text("You can correct the generated SRT here before exporting it.", style = MaterialTheme.typography.bodySmall)
+                }
                 if (audioTranscript.isNotBlank()) {
                     Text("AUDIO TRANSCRIPT", style = MaterialTheme.typography.titleMedium)
                     Text(audioTranscript)
