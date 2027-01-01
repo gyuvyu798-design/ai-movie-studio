@@ -215,14 +215,40 @@ private fun StudioScreen(prefs: android.content.SharedPreferences) {
                         TextButton(enabled = index > 0 && !busy, onClick = {
                             val item = timelineClips.removeAt(index)
                             timelineClips.add(index - 1, item)
+                            videoUri = timelineClips.firstOrNull()
+                            videoUri?.let { first ->
+                                scope.launch {
+                                    runCatching { withContext(Dispatchers.IO) { readVideoDurationSeconds(context, first) } }
+                                        .onSuccess { trimStart = "0"; trimEnd = it.toString() }
+                                        .onFailure { status = "Could not refresh first clip duration: " + (it.message ?: "unknown error") }
+                                }
+                            }
                         }) { Text("↑") }
                         TextButton(enabled = index < timelineClips.lastIndex && !busy, onClick = {
                             val item = timelineClips.removeAt(index)
                             timelineClips.add(index + 1, item)
+                            videoUri = timelineClips.firstOrNull()
+                            videoUri?.let { first ->
+                                scope.launch {
+                                    runCatching { withContext(Dispatchers.IO) { readVideoDurationSeconds(context, first) } }
+                                        .onSuccess { trimStart = "0"; trimEnd = it.toString() }
+                                        .onFailure { status = "Could not refresh first clip duration: " + (it.message ?: "unknown error") }
+                                }
+                            }
                         }) { Text("↓") }
                         TextButton(enabled = !busy, onClick = {
                             timelineClips.removeAt(index)
                             videoUri = timelineClips.firstOrNull()
+                            videoUri?.let { first ->
+                                scope.launch {
+                                    runCatching { withContext(Dispatchers.IO) { readVideoDurationSeconds(context, first) } }
+                                        .onSuccess { trimStart = "0"; trimEnd = it.toString() }
+                                        .onFailure { status = "Could not refresh first clip duration: " + (it.message ?: "unknown error") }
+                                }
+                            } ?: run {
+                                trimStart = "0"
+                                trimEnd = "60"
+                            }
                         }) { Text("×") }
                     }
                 }
@@ -377,7 +403,7 @@ private fun StudioScreen(prefs: android.content.SharedPreferences) {
                         }, modifier = Modifier.weight(1f)) { Text("Export voice audio") }
                     }
                 }
-                Text("Implemented: video import/playback, Gemini visual scene analysis, recap generation, Android TTS preview and separate voice-audio export, draft SRT, and trimmed MP4 export. The trim export now applies a 9:16 or 16:9 canvas, 100/125/150% crop zoom, and a 30/60 fps maximum frame-rate setting. It does not yet add synchronised dubbing, speech-timed subtitles, transitions, creative effects, or a multi-track timeline.", style = MaterialTheme.typography.bodySmall)
+                Text("Current capabilities: multi-clip sequential timeline with reorder/remove, Gemini visual scene analysis and audio transcription, recap generation, Burmese/English Android TTS, editable SRT draft, and MP4 export with optional recap voice and background-music tracks. Export supports 9:16 or 16:9, 100/125/150% crop zoom, and a 30/60 fps maximum frame-rate setting. Subtitle timestamps are AI estimates and require review; recap narration is an overlay, not dialogue-aligned dubbing. Transitions, per-track volume/fades, and a full multi-track editing UI are not implemented yet.", style = MaterialTheme.typography.bodySmall)
             }
         }
     }
