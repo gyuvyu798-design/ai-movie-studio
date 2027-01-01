@@ -147,7 +147,8 @@ private fun generateRecap(key: String, notes: String, language: String): String 
     val json = JSONObject().put("contents", org.json.JSONArray().put(JSONObject().put("parts",
         org.json.JSONArray().put(JSONObject().put("text", prompt)))))
     val request = Request.Builder()
-        .url("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=$key")
+        .url("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent")
+        .addHeader("x-goog-api-key", key)
         .post(json.toString().toRequestBody("application/json".toMediaType())).build()
     OkHttpClient().newCall(request).execute().use { response ->
         val body = response.body?.string().orEmpty()
