@@ -426,7 +426,7 @@ private fun StudioScreen(prefs: android.content.SharedPreferences) {
                         }, modifier = Modifier.weight(1f)) { Text("Export voice audio") }
                     }
                 }
-                Text("Current capabilities: multi-clip sequential timeline with reorder/remove, Gemini visual scene analysis and audio transcription, recap generation, Burmese/English Android TTS, editable SRT draft, and MP4 export with optional recap voice and background-music tracks. Export supports 9:16 or 16:9, 100/125/150% crop zoom, 30/60 fps maximum frame-rate setting, and independent source/narration/music volume controls. Subtitle timestamps are AI estimates and require review; recap narration is an overlay, not dialogue-aligned dubbing. Transitions, audio fades, and a full multi-track editing UI are not implemented yet.", style = MaterialTheme.typography.bodySmall)
+                Text("Current capabilities: multi-clip sequential timeline with reorder/remove, Gemini visual scene analysis and audio transcription, recap generation, Burmese/English Android TTS, editable SRT draft, and MP4 export with optional recap voice and background-music tracks. Export supports 9:16 or 16:9, 100/125/150% crop zoom, 30/60 fps maximum frame-rate setting, and independent source/narration/music volume controls. Subtitle timestamps are AI estimates and require review; recap narration is an overlay, not dialogue-aligned dubbing. Music fade-in and fade-out are supported. Video transitions and a full multi-track editing UI are not implemented yet.", style = MaterialTheme.typography.bodySmall)
             }
         }
     }
