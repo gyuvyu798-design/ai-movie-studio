@@ -8,6 +8,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.speech.tts.TextToSpeech
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
@@ -132,7 +133,7 @@ private fun StudioScreen(prefs: android.content.SharedPreferences) {
                 videoUri?.let { uri ->
                     val player = remember(uri) { ExoPlayer.Builder(context).build().apply { setMediaItem(MediaItem.fromUri(uri)); prepare() } }
                     DisposableEffect(player) { onDispose { player.release() } }
-                    AndroidView(factory = { PlayerView(it).apply { player = player } }, modifier = Modifier.fillMaxWidth().height(220.dp))
+                    AndroidView(factory = { PlayerView(it).apply { this.player = player } }, modifier = Modifier.fillMaxWidth().height(220.dp))
                 }
                 OutlinedTextField(value = apiKey, onValueChange = { apiKey = it; prefs.edit().putString("gemini_key", it).apply() },
                     label = { Text("Gemini API key (encrypted on device)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
