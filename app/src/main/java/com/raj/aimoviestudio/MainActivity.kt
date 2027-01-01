@@ -130,14 +130,15 @@ private fun StudioScreen(prefs: android.content.SharedPreferences) {
                         "Selected voice is not installed. Install it in Android Text-to-speech settings."
                     }
                     synthesizeSpeechToFile(engine, recap, temp)
-                    withContext(Dispatchers.IO) {
+                    val retainedTrack = withContext(Dispatchers.IO) {
                         context.contentResolver.openOutputStream(destination)?.use { output ->
                             temp.inputStream().use { input -> input.copyTo(output) }
                         } ?: throw IllegalStateException("Could not open destination file")
-                        val retainedTrack = java.io.File(context.cacheDir, "raj-narration-track.wav")
-                        temp.copyTo(retainedTrack, overwrite = true)
-                        narrationTrackFile = retainedTrack
+                        val cached = java.io.File(context.cacheDir, "raj-narration-track.wav")
+                        temp.copyTo(cached, overwrite = true)
+                        cached
                     }
+                    narrationTrackFile = retainedTrack
                     status = "Recap voice exported and attached as the narration track for the next MP4 export."
                 } catch (e: Exception) {
                     status = "Voice export failed: " + (e.message ?: "Unknown error")
