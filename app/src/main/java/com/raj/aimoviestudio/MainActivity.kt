@@ -1,5 +1,3 @@
-@file:OptIn(androidx.media3.common.util.UnstableApi::class)
-
 package com.raj.aimoviestudio
 
 import android.content.Intent
@@ -71,6 +69,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+@androidx.media3.common.util.UnstableApi
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun StudioScreen(prefs: android.content.SharedPreferences) {
