@@ -486,10 +486,10 @@ private suspend fun exportTrimmedVideo(context: android.content.Context, uris: L
         continuation.invokeOnCancellation { transformer.cancel(); output.delete() }
         try {
             val voiceFile = narrationTrackFile?.takeIf { it.exists() && it.length() > 0L }
-            val sequences = mutableListOf(EditedMediaItemSequence.withAudioAndVideoFrom(timelineItems))
+            val sequences = mutableListOf(EditedMediaItemSequence(timelineItems))
             if (voiceFile != null) {
                 val narrationItem = EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(voiceFile))).build()
-                sequences.add(EditedMediaItemSequence.withAudioFrom(listOf(narrationItem)))
+                sequences.add(EditedMediaItemSequence(listOf(narrationItem)))
             }
             if (musicTrackUri != null) {
                 val outputDurationMs = (endMs - startMs) + uris.drop(1).sumOf { readVideoDurationMs(context, it) }
@@ -498,7 +498,7 @@ private suspend fun exportTrimmedVideo(context: android.content.Context, uris: L
                         MediaItem.ClippingConfiguration.Builder().setStartPositionMs(0L).setEndPositionMs(outputDurationMs).build()
                     ).build()
                 ).build()
-                sequences.add(EditedMediaItemSequence.withAudioFrom(listOf(musicItem)))
+                sequences.add(EditedMediaItemSequence(listOf(musicItem)))
             }
             val composition = Composition.Builder(*sequences.toTypedArray()).build()
             transformer.start(composition, output.absolutePath)
