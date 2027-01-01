@@ -3,6 +3,9 @@ package com.raj.aimoviestudio
 import android.content.Intent
 import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
+import android.media.MediaExtractor
+import android.media.MediaMuxer
+import android.media.MediaFormat
 import android.util.Base64
 import android.net.Uri
 import android.os.Bundle
@@ -62,6 +65,8 @@ private fun StudioScreen(prefs: android.content.SharedPreferences) {
     var apiKey by remember { mutableStateOf(prefs.getString("gemini_key", "") ?: "") }
     var notes by remember { mutableStateOf("") }
     var recap by remember { mutableStateOf("") }
+    var audioTranscript by remember { mutableStateOf("") }
+    var subtitleDraft by remember { mutableStateOf("") }
     var status by remember { mutableStateOf("Ready. Import a video to begin.") }
     var videoUri by remember { mutableStateOf<Uri?>(null) }
     var busy by remember { mutableStateOf(false) }
@@ -93,7 +98,7 @@ private fun StudioScreen(prefs: android.content.SharedPreferences) {
     val subtitleSaver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/x-subrip")) { uri ->
         if (uri != null) {
             runCatching {
-                context.contentResolver.openOutputStream(uri)?.use { it.write(makeSrt(recap).toByteArray(Charsets.UTF_8)) }
+                context.contentResolver.openOutputStream(uri)?.use { it.write((subtitleDraft.ifBlank { makeSrt(recap) }).toByteArray(Charsets.UTF_8)) }
             }.onSuccess { status = "Subtitle file saved." }.onFailure { status = "Subtitle save failed: ${it.message}" }
         }
     }
@@ -205,6 +210,19 @@ private fun StudioScreen(prefs: android.content.SharedPreferences) {
                 OutlinedButton(enabled = !busy && videoUri != null, onClick = {
                     videoSaver.launch("Raj-Edited-Video.mp4")
                 }, modifier = Modifier.fillMaxWidth()) { Text("Export trimmed MP4") }
+                OutlinedButton(enabled = !busy && apiKey.isNotBlank() && videoUri != null, onClick = {
+                    busy = true; status = "Extracting soundtrack and transcribing with Gemini…"
+                    scope.launch {
+                        try {
+                            val result = withContext(Dispatchers.IO) { transcribeVideoAudio(context, videoUri!!, apiKey, language) }
+                            audioTranscript = result.first
+                            subtitleDraft = result.second
+                            notes = if (notes.isBlank()) "Audio transcript:\n" + result.first else notes + "\n\nAudio transcript:\n" + result.first
+                            status = "Audio transcription and timestamped subtitle draft complete. Check the SRT before export."
+                        } catch (e: Exception) { status = "Audio transcription failed: " + (e.message ?: "Unknown error") }
+                        finally { busy = false }
+                    }
+                }, modifier = Modifier.fillMaxWidth()) { Text("Transcribe soundtrack + timed subtitles") }
                 Button(enabled = !busy && apiKey.isNotBlank() && videoUri != null, onClick = {
                     busy = true; status = "Analysing video frames with Gemini…"
                     scope.launch {
@@ -249,6 +267,57 @@ private fun StudioScreen(prefs: android.content.SharedPreferences) {
 
 
 
+private fun transcribeVideoAudio(context: android.content.Context, uri: Uri, key: String, language: String): Pair<String, String> {
+    val extractor = MediaExtractor()
+    val audioFile = java.io.File(context.cacheDir, "raj-audio-" + System.currentTimeMillis() + ".m4a")
+    var muxer: MediaMuxer? = null
+    try {
+        extractor.setDataSource(context, uri, null)
+        var sourceTrack = -1
+        var format: MediaFormat? = null
+        for (i in 0 until extractor.trackCount) {
+            val candidate = extractor.getTrackFormat(i)
+            val mime = candidate.getString(MediaFormat.KEY_MIME) ?: continue
+            if (mime.startsWith("audio/")) { sourceTrack = i; format = candidate; break }
+        }
+        if (sourceTrack < 0 || format == null) throw IllegalStateException("No audio track found in this video")
+        extractor.selectTrack(sourceTrack)
+        muxer = MediaMuxer(audioFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+        val targetTrack = muxer.addTrack(format)
+        muxer.start()
+        val buffer = java.nio.ByteBuffer.allocate(1024 * 1024)
+        val info = android.media.MediaCodec.BufferInfo()
+        while (true) {
+            buffer.clear()
+            val size = extractor.readSampleData(buffer, 0)
+            if (size < 0) break
+            info.offset = 0
+            info.size = size
+            info.presentationTimeUs = extractor.sampleTime
+            info.flags = extractor.sampleFlags
+            muxer.writeSampleData(targetTrack, buffer, info)
+            extractor.advance()
+            if (audioFile.length() > 18L * 1024L * 1024L) throw IllegalStateException("Audio exceeds 18 MB. Choose a shorter video.")
+        }
+        muxer.stop()
+        val languageName = if (language == "မြန်မာ") "Burmese (Myanmar)" else "English"
+        val prompt = "Transcribe all audible speech in " + languageName + ". Return a TRANSCRIPT section and an SRT section only. The SRT must use valid SubRip cues with HH:MM:SS,mmm timestamps, short readable lines, non-overlapping cues, and estimated timing aligned to the audio. Do not invent speech."
+        val parts = org.json.JSONArray()
+            .put(JSONObject().put("text", prompt))
+            .put(JSONObject().put("inline_data", JSONObject().put("mime_type", "audio/mp4").put("data", Base64.encodeToString(audioFile.readBytes(), Base64.NO_WRAP))))
+        val payload = JSONObject().put("contents", org.json.JSONArray().put(JSONObject().put("parts", parts)))
+        val request = Request.Builder().url("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent")
+            .addHeader("x-goog-api-key", key).post(payload.toString().toRequestBody("application/json".toMediaType())).build()
+        OkHttpClient().newCall(request).execute().use { response ->
+            val body = response.body?.string().orEmpty()
+            if (!response.isSuccessful) throw IllegalStateException("Gemini HTTP " + response.code + ": " + body.take(300))
+            val answer = JSONObject(body).getJSONArray("candidates").getJSONObject(0).getJSONObject("content").getJSONArray("parts").getJSONObject(0).getString("text")
+            val transcript = answer.substringAfter("TRANSCRIPT", answer).substringBefore("SRT").trim()
+            val srt = answer.substringAfter("SRT", "").trim().replace(Regex("^```(?:srt)?\\s*"), "").replace(Regex("\\s*```$"), "")
+            return Pair(transcript, srt)
+        }
+    } finally { runCatching { muxer?.release() }; extractor.release(); audioFile.delete() }
+}
 private fun readVideoDurationMs(context: android.content.Context, uri: Uri): Long {
     val retriever = MediaMetadataRetriever()
     return try {
