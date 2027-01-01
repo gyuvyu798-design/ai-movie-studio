@@ -465,7 +465,17 @@ private fun transcribeVideoAudio(context: android.content.Context, uri: Uri, key
             info.offset = 0
             info.size = size
             info.presentationTimeUs = extractor.sampleTime
-            info.flags = extractor.sampleFlags
+            val sampleFlags = extractor.sampleFlags
+            check((sampleFlags and MediaExtractor.SAMPLE_FLAG_ENCRYPTED) == 0) {
+                "Encrypted audio tracks cannot be remuxed for transcription."
+            }
+            info.flags = 0
+            if ((sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC) != 0) {
+                info.flags = info.flags or android.media.MediaCodec.BUFFER_FLAG_KEY_FRAME
+            }
+            if ((sampleFlags and MediaExtractor.SAMPLE_FLAG_PARTIAL_FRAME) != 0) {
+                info.flags = info.flags or android.media.MediaCodec.BUFFER_FLAG_PARTIAL_FRAME
+            }
             muxer.writeSampleData(targetTrack, buffer, info)
             extractor.advance()
             if (audioFile.length() > 13L * 1024L * 1024L) throw IllegalStateException("Audio exceeds 13 MB. Choose a shorter video.")
