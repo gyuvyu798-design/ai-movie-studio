@@ -524,7 +524,7 @@ private fun readVideoDurationMs(context: android.content.Context, uri: Uri): Lon
 private fun readVideoDurationSeconds(context: android.content.Context, uri: Uri): Long =
     (readVideoDurationMs(context, uri) / 1000L).coerceAtLeast(1L)
 
-@OptIn(UnstableApi::class)
+@UnstableApi
 private suspend fun exportTrimmedVideo(context: android.content.Context, uris: List<Uri>, startMs: Long, endMs: Long, aspectRatio: String, fps: Int, zoom: String, narrationTrackFile: java.io.File?, musicTrackUri: Uri?, sourceVolume: Float, narrationVolume: Float, musicVolume: Float, musicFadeInMs: Long, musicFadeOutMs: Long): java.io.File =
     suspendCancellableCoroutine { continuation ->
         require(uris.isNotEmpty()) { "Add at least one clip to the timeline." }
