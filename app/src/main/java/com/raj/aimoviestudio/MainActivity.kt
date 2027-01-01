@@ -466,24 +466,24 @@ private fun generateRecap(key: String, notes: String, language: String): String 
 }
 
 private fun validateSrt(content: String): String? {
-    val blocks = content.trim().replace("\\r\\n", "\\n").split(Regex("\\n\\\\s*\\n"))
+    val blocks = content.trim().replace("\r\n", "\n").split(Regex("\n\\s*\n"))
         .filter { it.isNotBlank() }
     if (blocks.isEmpty()) return "No subtitle cues found."
-    val timestamp = Regex("""^(\\d{2}):(\\d{2}):(\\d{2}),(\\d{3}) --> (\\d{2}):(\\d{2}):(\\d{2}),(\\d{3})$""")
+    val timestamp = Regex("""^(\d{2}):(\d{2}):(\d{2}),(\d{3}) --> (\d{2}):(\d{2}):(\d{2}),(\d{3})$""")
     var previousEnd = -1L
     for ((index, block) in blocks.withIndex()) {
         val lines = block.lines()
         if (lines.size < 3 || lines[0].trim() != (index + 1).toString()) {
-            return "Cue ${index + 1}: expected sequential cue number, timestamp, and subtitle text."
+            return "Cue \${index + 1}: expected sequential cue number, timestamp, and subtitle text."
         }
         val match = timestamp.matchEntire(lines[1].trim())
-            ?: return "Cue ${index + 1}: invalid timestamp format."
+            ?: return "Cue \${index + 1}: invalid timestamp format."
         val values = match.groupValues.drop(1).map { it.toLong() }
         val start = ((values[0] * 60 + values[1]) * 60 + values[2]) * 1000 + values[3]
         val end = ((values[4] * 60 + values[5]) * 60 + values[6]) * 1000 + values[7]
-        if (end <= start) return "Cue ${index + 1}: end must be after start."
-        if (start < previousEnd) return "Cue ${index + 1}: cues overlap or are out of order."
-        if (lines.drop(2).joinToString("").isBlank()) return "Cue ${index + 1}: subtitle text is empty."
+        if (end <= start) return "Cue \${index + 1}: end must be after start."
+        if (start < previousEnd) return "Cue \${index + 1}: cues overlap or are out of order."
+        if (lines.drop(2).joinToString("").isBlank()) return "Cue \${index + 1}: subtitle text is empty."
         previousEnd = end
     }
     return null
