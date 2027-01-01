@@ -64,6 +64,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun StudioScreen(prefs: android.content.SharedPreferences) {
     var apiKey by remember { mutableStateOf(prefs.getString("gemini_key", "") ?: "") }
+    var showApiKey by remember { mutableStateOf(false) }
     var notes by remember { mutableStateOf("") }
     var recap by remember { mutableStateOf("") }
     var audioTranscript by remember { mutableStateOf("") }
@@ -164,8 +165,10 @@ private fun StudioScreen(prefs: android.content.SharedPreferences) {
                     DisposableEffect(player) { onDispose { player.release() } }
                     AndroidView(factory = { PlayerView(it).apply { this.player = player } }, modifier = Modifier.fillMaxWidth().height(220.dp))
                 }
-                OutlinedTextField(value = apiKey, onValueChange = { apiKey = it; prefs.edit().putString("gemini_key", it).apply() },
-                    label = { Text("Gemini API key (encrypted on device)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                OutlinedTextField(value = apiKey, onValueChange = { apiKey = it.trim(); prefs.edit().putString("gemini_key", it.trim()).apply() },
+                    label = { Text("Gemini API key (encrypted on device)") }, modifier = Modifier.fillMaxWidth(), singleLine = true,
+                    visualTransformation = if (showApiKey) androidx.compose.ui.text.input.VisualTransformation.None else androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                    trailingIcon = { TextButton(onClick = { showApiKey = !showApiKey }) { Text(if (showApiKey) "Hide" else "Show") } })
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     OutlinedButton(enabled = !busy && apiKey.isNotBlank(), onClick = {
                         busy = true; status = "Testing Gemini API connection…"
