@@ -1,13 +1,25 @@
-# Raj AI Movie Studio (Android starter)
+# Raj AI Movie Studio
 
-This repository currently builds an installable Android prototype with:
-- Android video picker and playback (Media3)
-- Encrypted local Gemini API key preferences
-- Gemini recap generation from user-provided scene notes/transcript
-- Android text-to-speech playback
+Android application for a hybrid movie-recap workflow, targeting modern Android phones.
+
+## Implemented in the current branch
+- Import MP4/MKV/MOV through Android's document picker and play with Media3.
+- Store a user-supplied Gemini API key using AndroidX encrypted preferences.
+- Sample up to eight frames across an imported video and submit them as image inputs to Gemini for visual scene notes.
+- Generate a Burmese or English recap from supplied notes or Gemini scene-analysis output.
+- Read the recap using the Android TTS voice installed on the device.
+- Export a draft SRT file.
+
+## Known limitations — not yet complete
+- Frame sampling is sparse visual analysis, not continuous scene understanding.
+- No soundtrack transcription, diarization, or translation of spoken dialogue yet.
+- SRT timing is estimated from text length and is not aligned to original speech or video timestamps.
+- Android TTS reads the recap but does not create a replacement voice track mixed into the movie.
+- No multi-track editing timeline, transitions, effects, crop/zoom controls, or final 1080p MP4 rendering yet.
+- A working CI build is not equivalent to device QA or a production release.
 
 ## Build
-Run `gradle assembleDebug` with Android SDK and JDK 17, or use the **Build Android APK** GitHub Actions workflow. The APK is uploaded as a workflow artifact.
+Use JDK 17 and Android SDK platform 35. Run `gradle assembleDebug`, or use the **Build Android APK** GitHub Actions workflow. The workflow publishes a debug APK artifact after a successful build.
 
-## Important scope
-This is an initial working prototype, not the complete requested editor. It does not yet perform automatic visual scene analysis, automatic speech transcription, multilingual dubbing generation, subtitle alignment, a multi-track timeline, FFmpeg rendering, or final MP4 export. Those require additional implementation and device testing. Do not treat the current build as production-ready.
+## API key
+Enter your own Gemini API key in the app. Do not commit API keys to this repository. Encrypted local preferences reduce casual exposure but are not a substitute for a server-side secret-management design.
