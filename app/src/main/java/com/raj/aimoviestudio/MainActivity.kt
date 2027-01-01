@@ -29,6 +29,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import androidx.media3.transformer.Transformer
 import androidx.media3.transformer.EditedMediaItem
+import androidx.media3.transformer.EditedMediaItemSequence
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.ExportException
@@ -71,6 +72,7 @@ private fun StudioScreen(prefs: android.content.SharedPreferences) {
     var subtitleDraft by remember { mutableStateOf("") }
     var status by remember { mutableStateOf("Ready. Import a video to begin.") }
     var videoUri by remember { mutableStateOf<Uri?>(null) }
+    var narrationTrackFile by remember { mutableStateOf<java.io.File?>(null) }
     var busy by remember { mutableStateOf(false) }
     var trimStart by remember { mutableStateOf("0") }
     var trimEnd by remember { mutableStateOf("60") }
@@ -132,8 +134,11 @@ private fun StudioScreen(prefs: android.content.SharedPreferences) {
                         context.contentResolver.openOutputStream(destination)?.use { output ->
                             temp.inputStream().use { input -> input.copyTo(output) }
                         } ?: throw IllegalStateException("Could not open destination file")
+                        val retainedTrack = java.io.File(context.cacheDir, "raj-narration-track.wav")
+                        temp.copyTo(retainedTrack, overwrite = true)
+                        narrationTrackFile = retainedTrack
                     }
-                    status = "Recap voice audio exported. This is a separate audio file; it has not yet been mixed into the video."
+                    status = "Recap voice exported and attached as the narration track for the next MP4 export."
                 } catch (e: Exception) {
                     status = "Voice export failed: " + (e.message ?: "Unknown error")
                 } finally {
@@ -152,7 +157,7 @@ private fun StudioScreen(prefs: android.content.SharedPreferences) {
                     val startMs = (trimStart.toLongOrNull() ?: 0L) * 1000L
                     val endMs = (trimEnd.toLongOrNull() ?: 0L) * 1000L
                     require(endMs > startMs) { "End time must be greater than start time." }
-                    val temp = exportTrimmedVideo(context, videoUri!!, startMs, endMs, aspectRatio, outputFps.toIntOrNull() ?: 30, zoom)
+                    val temp = exportTrimmedVideo(context, videoUri!!, startMs, endMs, aspectRatio, outputFps.toIntOrNull() ?: 30, zoom, narrationTrackFile)
                     withContext(Dispatchers.IO) {
                         context.contentResolver.openOutputStream(destination)?.use { output ->
                             temp.inputStream().use { input -> input.copyTo(output) }
@@ -257,7 +262,15 @@ private fun StudioScreen(prefs: android.content.SharedPreferences) {
                 }
                 OutlinedButton(enabled = !busy && videoUri != null, onClick = {
                     videoSaver.launch("Raj-Edited-Video.mp4")
-                }, modifier = Modifier.fillMaxWidth()) { Text("Export trimmed MP4") }
+                }, modifier = Modifier.fillMaxWidth()) { Text(if (narrationTrackFile != null) "Export MP4 + recap voice" else "Export trimmed MP4") }
+                if (narrationTrackFile != null) {
+                    Text("Recap voice track is ready and will be mixed with the video's original audio during export.", style = MaterialTheme.typography.bodySmall)
+                    TextButton(onClick = {
+                        narrationTrackFile?.delete()
+                        narrationTrackFile = null
+                        status = "Recap voice track removed from this project."
+                    }) { Text("Remove recap voice track") }
+                }
                 OutlinedButton(enabled = !busy && apiKey.isNotBlank() && videoUri != null, onClick = {
                     busy = true; status = "Extracting soundtrack and transcribing with Gemini…"
                     scope.launch {
@@ -399,7 +412,7 @@ private fun readVideoDurationSeconds(context: android.content.Context, uri: Uri)
     (readVideoDurationMs(context, uri) / 1000L).coerceAtLeast(1L)
 
 @OptIn(UnstableApi::class)
-private suspend fun exportTrimmedVideo(context: android.content.Context, uri: Uri, startMs: Long, endMs: Long, aspectRatio: String, fps: Int, zoom: String): java.io.File =
+private suspend fun exportTrimmedVideo(context: android.content.Context, uri: Uri, startMs: Long, endMs: Long, aspectRatio: String, fps: Int, zoom: String, narrationTrackFile: java.io.File?): java.io.File =
     suspendCancellableCoroutine { continuation ->
         val durationMs = readVideoDurationMs(context, uri)
         require(startMs >= 0L) { "Start time cannot be negative." }
@@ -430,8 +443,18 @@ private suspend fun exportTrimmedVideo(context: android.content.Context, uri: Ur
             }
         }).build()
         continuation.invokeOnCancellation { transformer.cancel(); output.delete() }
-        try { transformer.start(edited, output.absolutePath) }
-        catch (e: Exception) { output.delete(); if (continuation.isActive) continuation.resumeWithException(e) }
+        try {
+            val voiceFile = narrationTrackFile?.takeIf { it.exists() && it.length() > 0L }
+            if (voiceFile != null) {
+                val videoSequence = EditedMediaItemSequence.withAudioAndVideoFrom(listOf(edited))
+                val narrationItem = EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(voiceFile))).build()
+                val narrationSequence = EditedMediaItemSequence.withAudioFrom(listOf(narrationItem))
+                val composition = Composition.Builder(videoSequence, narrationSequence).build()
+                transformer.start(composition, output.absolutePath)
+            } else {
+                transformer.start(edited, output.absolutePath)
+            }
+        } catch (e: Exception) { output.delete(); if (continuation.isActive) continuation.resumeWithException(e) }
     }
 
 private fun testGemini(key: String): String {
