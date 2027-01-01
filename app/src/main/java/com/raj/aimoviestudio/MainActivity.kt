@@ -1,6 +1,9 @@
 package com.raj.aimoviestudio
 
 import android.content.Intent
+import android.graphics.Bitmap
+import android.media.MediaMetadataRetriever
+import android.util.Base64
 import android.net.Uri
 import android.os.Bundle
 import android.speech.tts.TextToSpeech
@@ -111,6 +114,17 @@ private fun StudioScreen(prefs: android.content.SharedPreferences) {
                 }
                 OutlinedTextField(value = notes, onValueChange = { notes = it }, label = { Text("Scene notes / transcript") },
                     minLines = 4, modifier = Modifier.fillMaxWidth())
+                Button(enabled = !busy && apiKey.isNotBlank() && videoUri != null, onClick = {
+                    busy = true; status = "Analysing video frames with Gemini…"
+                    scope.launch {
+                        try {
+                            val uri = videoUri!!
+                            notes = withContext(Dispatchers.IO) { analyseVideo(context, uri, apiKey, language) }
+                            status = "Video scene analysis complete. Review the scene notes, then generate the recap."
+                        } catch (e: Exception) { status = "Video analysis failed: " + (e.message ?: "Unknown error") }
+                        busy = false
+                    }
+                }, modifier = Modifier.fillMaxWidth()) { Text("AI analyse video scenes") }
                 Button(enabled = !busy && apiKey.isNotBlank() && notes.isNotBlank(), onClick = {
                     busy = true; status = "Generating recap…"
                     scope.launch {
@@ -135,10 +149,55 @@ private fun StudioScreen(prefs: android.content.SharedPreferences) {
                         OutlinedButton(onClick = { subtitleSaver.launch("Raj-Recap.srt") }) { Text("Export SRT") }
                     }
                 }
-                Text("Prototype scope: video import/playback, encrypted Gemini key, recap from supplied notes/transcript, Android TTS and basic SRT export. It does not yet analyse the video automatically or create timed subtitles from its soundtrack, and it does not yet dub/render the full movie.", style = MaterialTheme.typography.bodySmall)
+                Text("Current pipeline: imports and plays local video, samples up to 8 frames for Gemini scene analysis, generates a recap from returned scene notes, reads the recap with installed Android TTS, and exports a draft SRT. Frame sampling is visual-only; it does not transcribe soundtrack dialogue or produce time-synchronised dubbing. Full timeline editing and final MP4 rendering are not included yet.", style = MaterialTheme.typography.bodySmall)
             }
         }
     }
+}
+
+
+private fun analyseVideo(context: android.content.Context, uri: Uri, key: String, language: String): String {
+    val retriever = MediaMetadataRetriever()
+    try {
+        retriever.setDataSource(context, uri)
+        val durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
+            ?: throw IllegalStateException("Could not read video duration")
+        if (durationMs <= 0L) throw IllegalStateException("Video has no readable duration")
+        val parts = org.json.JSONArray()
+        val outputLanguage = if (language == "မြန်မာ") "Burmese (Myanmar)" else "English"
+        parts.put(JSONObject().put("text",
+            "Analyse these sampled frames from one video in " + outputLanguage + ". Write in chronological order. Describe visible actions, locations, characters, objects, and scene changes. Label each frame with its approximate timestamp. Do not claim dialogue or audio content because only images are supplied. Be precise and do not invent details."))
+        val count = 8
+        for (i in 0 until count) {
+            val timeMs = durationMs * i / (count - 1)
+            val bitmap = retriever.getFrameAtTime(timeMs * 1000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC) ?: continue
+            val targetWidth = minOf(bitmap.width, 768)
+            val scaled = Bitmap.createScaledBitmap(bitmap, targetWidth,
+                (bitmap.height.toFloat() * targetWidth / bitmap.width).toInt().coerceAtLeast(1), true)
+            val bytes = java.io.ByteArrayOutputStream().use { stream ->
+                scaled.compress(Bitmap.CompressFormat.JPEG, 72, stream)
+                stream.toByteArray()
+            }
+            if (scaled !== bitmap) scaled.recycle()
+            bitmap.recycle()
+            parts.put(JSONObject().put("text", "Frame " + (i + 1) + ", approx " + (timeMs / 1000) + "s"))
+            parts.put(JSONObject().put("inline_data", JSONObject()
+                .put("mime_type", "image/jpeg")
+                .put("data", Base64.encodeToString(bytes, Base64.NO_WRAP))))
+        }
+        if (parts.length() <= 1) throw IllegalStateException("Could not extract video frames")
+        val payload = JSONObject().put("contents", org.json.JSONArray().put(JSONObject().put("parts", parts)))
+        val request = Request.Builder()
+            .url("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent")
+            .addHeader("x-goog-api-key", key)
+            .post(payload.toString().toRequestBody("application/json".toMediaType())).build()
+        OkHttpClient().newCall(request).execute().use { response ->
+            val body = response.body?.string().orEmpty()
+            if (!response.isSuccessful) throw IllegalStateException("Gemini HTTP " + response.code + ": " + body.take(300))
+            return JSONObject(body).getJSONArray("candidates").getJSONObject(0)
+                .getJSONObject("content").getJSONArray("parts").getJSONObject(0).getString("text")
+        }
+    } finally { retriever.release() }
 }
 
 private fun generateRecap(key: String, notes: String, language: String): String {
