@@ -113,6 +113,7 @@ private fun StudioScreen(prefs: android.content.SharedPreferences) {
             }.onSuccess { status = "Subtitle file saved." }.onFailure { status = "Subtitle save failed: ${it.message}" }
         }
     }
+    val tts = remember { mutableStateOf<TextToSpeech?>(null) }
     val voiceSaver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("audio/wav")) { destination ->
         if (destination != null && recap.isNotBlank()) {
             busy = true
@@ -165,7 +166,6 @@ private fun StudioScreen(prefs: android.content.SharedPreferences) {
             }
         }
     }
-    val tts = remember { mutableStateOf<TextToSpeech?>(null) }
     DisposableEffect(Unit) {
         val engine = TextToSpeech(context) { result ->
             if (result == TextToSpeech.SUCCESS) {
