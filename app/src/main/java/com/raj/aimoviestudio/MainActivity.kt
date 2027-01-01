@@ -72,6 +72,7 @@ private fun StudioScreen(prefs: android.content.SharedPreferences) {
     var subtitleDraft by remember { mutableStateOf("") }
     var status by remember { mutableStateOf("Ready. Import a video to begin.") }
     var videoUri by remember { mutableStateOf<Uri?>(null) }
+    val timelineClips = remember { mutableStateListOf<Uri>() }
     var narrationTrackFile by remember { mutableStateOf<java.io.File?>(null) }
     var busy by remember { mutableStateOf(false) }
     var trimStart by remember { mutableStateOf("0") }
@@ -83,19 +84,24 @@ private fun StudioScreen(prefs: android.content.SharedPreferences) {
     var languageMenu by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val context = androidx.compose.ui.platform.LocalContext.current
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
-            runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-            videoUri = uri
-            status = "Reading video duration…"
-            scope.launch {
-                try {
-                    val durationSeconds = withContext(Dispatchers.IO) { readVideoDurationSeconds(context, uri) }
-                    trimStart = "0"
-                    trimEnd = durationSeconds.toString()
-                    status = "Video ready (" + durationSeconds + "s). Add scene notes or run AI scene analysis."
-                } catch (e: Exception) {
-                    status = "Video selected, but duration could not be read: " + (e.message ?: "unknown error")
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) {
+            uris.forEach { uri ->
+                runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+                if (!timelineClips.contains(uri)) timelineClips.add(uri)
+            }
+            videoUri = timelineClips.firstOrNull()
+            videoUri?.let { first ->
+                status = "Reading first clip duration…"
+                scope.launch {
+                    try {
+                        val durationSeconds = withContext(Dispatchers.IO) { readVideoDurationSeconds(context, first) }
+                        trimStart = "0"
+                        trimEnd = durationSeconds.toString()
+                        status = timelineClips.size.toString() + " clip(s) added to timeline."
+                    } catch (e: Exception) {
+                        status = "Video duration error: " + (e.message ?: "unknown error")
+                    }
                 }
             }
         }
@@ -158,7 +164,7 @@ private fun StudioScreen(prefs: android.content.SharedPreferences) {
                     val startMs = (trimStart.toLongOrNull() ?: 0L) * 1000L
                     val endMs = (trimEnd.toLongOrNull() ?: 0L) * 1000L
                     require(endMs > startMs) { "End time must be greater than start time." }
-                    val temp = exportTrimmedVideo(context, videoUri!!, startMs, endMs, aspectRatio, outputFps.toIntOrNull() ?: 30, zoom, narrationTrackFile)
+                    val temp = exportTrimmedVideo(context, timelineClips.toList(), startMs, endMs, aspectRatio, outputFps.toIntOrNull() ?: 30, zoom, narrationTrackFile)
                     withContext(Dispatchers.IO) {
                         context.contentResolver.openOutputStream(destination)?.use { output ->
                             temp.inputStream().use { input -> input.copyTo(output) }
@@ -194,7 +200,24 @@ private fun StudioScreen(prefs: android.content.SharedPreferences) {
             Column(Modifier.padding(padding).padding(16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("MOVIE RECAP • MULTILINGUAL VOICE", style = MaterialTheme.typography.labelLarge)
                 Button(onClick = { picker.launch(arrayOf("video/*")) }, modifier = Modifier.fillMaxWidth()) { Text("Import MP4 / MKV / MOV") }
-                Text(videoUri?.lastPathSegment ?: "No video selected")
+                Text(if (timelineClips.isEmpty()) "No video selected" else "Timeline: " + timelineClips.size + " clip(s)")
+                timelineClips.forEachIndexed { index, clip ->
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        Text((index + 1).toString() + ". " + (clip.lastPathSegment ?: "Video clip"), modifier = Modifier.weight(1f), maxLines = 1)
+                        TextButton(enabled = index > 0 && !busy, onClick = {
+                            val item = timelineClips.removeAt(index)
+                            timelineClips.add(index - 1, item)
+                        }) { Text("↑") }
+                        TextButton(enabled = index < timelineClips.lastIndex && !busy, onClick = {
+                            val item = timelineClips.removeAt(index)
+                            timelineClips.add(index + 1, item)
+                        }) { Text("↓") }
+                        TextButton(enabled = !busy, onClick = {
+                            timelineClips.removeAt(index)
+                            videoUri = timelineClips.firstOrNull()
+                        }) { Text("×") }
+                    }
+                }
                 videoUri?.let { uri ->
                     val player = remember(uri) { ExoPlayer.Builder(context).build().apply { setMediaItem(MediaItem.fromUri(uri)); prepare() } }
                     DisposableEffect(player) { onDispose { player.release() } }
@@ -413,27 +436,28 @@ private fun readVideoDurationSeconds(context: android.content.Context, uri: Uri)
     (readVideoDurationMs(context, uri) / 1000L).coerceAtLeast(1L)
 
 @OptIn(UnstableApi::class)
-private suspend fun exportTrimmedVideo(context: android.content.Context, uri: Uri, startMs: Long, endMs: Long, aspectRatio: String, fps: Int, zoom: String, narrationTrackFile: java.io.File?): java.io.File =
+private suspend fun exportTrimmedVideo(context: android.content.Context, uris: List<Uri>, startMs: Long, endMs: Long, aspectRatio: String, fps: Int, zoom: String, narrationTrackFile: java.io.File?): java.io.File =
     suspendCancellableCoroutine { continuation ->
-        val durationMs = readVideoDurationMs(context, uri)
+        require(uris.isNotEmpty()) { "Add at least one clip to the timeline." }
+        val durationMs = readVideoDurationMs(context, uris.first())
         require(startMs >= 0L) { "Start time cannot be negative." }
         require(endMs > startMs) { "End time must be greater than start time." }
-        require(endMs <= durationMs) { "End time exceeds the video duration (" + (durationMs / 1000L) + "s)." }
+        require(endMs <= durationMs) { "End time exceeds the first clip duration (" + (durationMs / 1000L) + "s)." }
         require(fps == 30 || fps == 60) { "Frame rate must be 30 or 60 fps." }
         val output = java.io.File(context.cacheDir, "raj-export-" + System.currentTimeMillis() + ".mp4")
-        val item = MediaItem.Builder().setUri(uri).setClippingConfiguration(
-            MediaItem.ClippingConfiguration.Builder().setStartPositionMs(startMs).setEndPositionMs(endMs).build()
-        ).build()
-        val targetWidth = if (aspectRatio == "9:16") 1080 else 1920
-        val targetHeight = if (aspectRatio == "9:16") 1920 else 1080
-        val presentation = Presentation.createForWidthAndHeight(targetWidth, targetHeight, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP)
-        val zoomFactor = when (zoom) { "125%" -> 1.25f; "150%" -> 1.5f; else -> 1.0f }
-        val videoEffects = buildList {
-            add(presentation)
-            if (zoomFactor > 1.0f) add(ScaleAndRotateTransformation.Builder().setScale(zoomFactor, zoomFactor).build())
+        val timelineItems = uris.mapIndexed { index, clipUri ->
+            val item = if (index == 0) MediaItem.Builder().setUri(clipUri).setClippingConfiguration(
+                MediaItem.ClippingConfiguration.Builder().setStartPositionMs(startMs).setEndPositionMs(endMs).build()
+            ).build() else MediaItem.fromUri(clipUri)
+            val width = if (aspectRatio == "9:16") 1080 else 1920
+            val height = if (aspectRatio == "9:16") 1920 else 1080
+            val zoomFactor = when (zoom) { "125%" -> 1.25f; "150%" -> 1.5f; else -> 1.0f }
+            val videoEffects = buildList {
+                add(Presentation.createForWidthAndHeight(width, height, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP))
+                if (zoomFactor > 1.0f) add(ScaleAndRotateTransformation.Builder().setScale(zoomFactor, zoomFactor).build())
+            }
+            EditedMediaItem.Builder(item).setEffects(Effects(emptyList(), videoEffects)).setFrameRate(fps).build()
         }
-        val effects = Effects(emptyList(), videoEffects)
-        val edited = EditedMediaItem.Builder(item).setEffects(effects).setFrameRate(fps).build()
         val transformer = Transformer.Builder(context).addListener(object : Transformer.Listener {
             override fun onCompleted(composition: Composition, exportResult: ExportResult) {
                 if (continuation.isActive) continuation.resume(output)
@@ -447,13 +471,13 @@ private suspend fun exportTrimmedVideo(context: android.content.Context, uri: Ur
         try {
             val voiceFile = narrationTrackFile?.takeIf { it.exists() && it.length() > 0L }
             if (voiceFile != null) {
-                val videoSequence = EditedMediaItemSequence.withAudioAndVideoFrom(listOf(edited))
+                val videoSequence = EditedMediaItemSequence.withAudioAndVideoFrom(timelineItems)
                 val narrationItem = EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(voiceFile))).build()
                 val narrationSequence = EditedMediaItemSequence.withAudioFrom(listOf(narrationItem))
                 val composition = Composition.Builder(videoSequence, narrationSequence).build()
                 transformer.start(composition, output.absolutePath)
             } else {
-                transformer.start(edited, output.absolutePath)
+                transformer.start(EditedMediaItemSequence.withAudioAndVideoFrom(timelineItems), output.absolutePath)
             }
         } catch (e: Exception) { output.delete(); if (continuation.isActive) continuation.resumeWithException(e) }
     }
