@@ -102,6 +102,24 @@ private fun StudioScreen(prefs: android.content.SharedPreferences) {
                 }
                 OutlinedTextField(value = apiKey, onValueChange = { apiKey = it; prefs.edit().putString("gemini_key", it).apply() },
                     label = { Text("Gemini API key (encrypted on device)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(enabled = !busy && apiKey.isNotBlank(), onClick = {
+                        busy = true; status = "Testing Gemini API connection…"
+                        scope.launch {
+                            try {
+                                status = withContext(Dispatchers.IO) { testGemini(apiKey) }
+                            } catch (e: Exception) {
+                                status = "Gemini connection failed: " + (e.message ?: "Unknown error")
+                            }
+                            busy = false
+                        }
+                    }, modifier = Modifier.weight(1f)) { Text("Test API") }
+                    OutlinedButton(enabled = !busy && apiKey.isNotBlank(), onClick = {
+                        apiKey = ""
+                        prefs.edit().remove("gemini_key").apply()
+                        status = "Gemini API key cleared from this device."
+                    }, modifier = Modifier.weight(1f)) { Text("Delete key") }
+                }
                 ExposedDropdownMenuBox(expanded = languageMenu, onExpandedChange = { languageMenu = !languageMenu }) {
                     OutlinedTextField(value = language, onValueChange = {}, readOnly = true, label = { Text("Recap / voice language") },
                         trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = languageMenu) },
@@ -155,6 +173,24 @@ private fun StudioScreen(prefs: android.content.SharedPreferences) {
     }
 }
 
+
+
+private fun testGemini(key: String): String {
+    val payload = JSONObject().put("contents", org.json.JSONArray().put(
+        JSONObject().put("parts", org.json.JSONArray().put(
+            JSONObject().put("text", "Reply with exactly: CONNECTION_OK")))))
+    val request = Request.Builder()
+        .url("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent")
+        .addHeader("x-goog-api-key", key)
+        .post(payload.toString().toRequestBody("application/json".toMediaType())).build()
+    OkHttpClient().newCall(request).execute().use { response ->
+        val body = response.body?.string().orEmpty()
+        if (!response.isSuccessful) throw IllegalStateException("Gemini HTTP " + response.code + ": " + body.take(240))
+        val text = JSONObject(body).getJSONArray("candidates").getJSONObject(0)
+            .getJSONObject("content").getJSONArray("parts").getJSONObject(0).getString("text")
+        return "Gemini API connected successfully: " + text.trim()
+    }
+}
 
 private fun analyseVideo(context: android.content.Context, uri: Uri, key: String, language: String): String {
     val retriever = MediaMetadataRetriever()
