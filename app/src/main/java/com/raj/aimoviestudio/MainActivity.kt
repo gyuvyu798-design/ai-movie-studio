@@ -474,7 +474,7 @@ private fun transcribeVideoAudio(context: android.content.Context, uri: Uri, key
             .put(JSONObject().put("text", prompt))
             .put(JSONObject().put("inline_data", JSONObject().put("mime_type", "audio/mp4").put("data", Base64.encodeToString(audioFile.readBytes(), Base64.NO_WRAP))))
         val payload = JSONObject().put("contents", org.json.JSONArray().put(JSONObject().put("parts", parts)))
-        val request = Request.Builder().url("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent")
+        val request = Request.Builder().url("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent")
             .addHeader("x-goog-api-key", key).post(payload.toString().toRequestBody("application/json".toMediaType())).build()
         geminiHttpClient.newCall(request).execute().use { response ->
             val body = response.body?.string().orEmpty()
@@ -597,7 +597,7 @@ private fun testGemini(key: String): String {
         JSONObject().put("parts", org.json.JSONArray().put(
             JSONObject().put("text", "Reply with exactly: CONNECTION_OK")))))
     val request = Request.Builder()
-        .url("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent")
+        .url("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent")
         .addHeader("x-goog-api-key", key)
         .post(payload.toString().toRequestBody("application/json".toMediaType())).build()
     geminiHttpClient.newCall(request).execute().use { response ->
@@ -641,7 +641,7 @@ private fun analyseVideo(context: android.content.Context, uri: Uri, key: String
         if (parts.length() <= 1) throw IllegalStateException("Could not extract video frames")
         val payload = JSONObject().put("contents", org.json.JSONArray().put(JSONObject().put("parts", parts)))
         val request = Request.Builder()
-            .url("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent")
+            .url("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent")
             .addHeader("x-goog-api-key", key)
             .post(payload.toString().toRequestBody("application/json".toMediaType())).build()
         geminiHttpClient.newCall(request).execute().use { response ->
@@ -659,7 +659,7 @@ private fun generateRecap(key: String, notes: String, language: String): String 
     val json = JSONObject().put("contents", org.json.JSONArray().put(JSONObject().put("parts",
         org.json.JSONArray().put(JSONObject().put("text", prompt)))))
     val request = Request.Builder()
-        .url("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent")
+        .url("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent")
         .addHeader("x-goog-api-key", key)
         .post(json.toString().toRequestBody("application/json".toMediaType())).build()
     geminiHttpClient.newCall(request).execute().use { response ->
