@@ -1,3 +1,5 @@
+@file:OptIn(androidx.media3.common.util.UnstableApi::class)
+
 package com.raj.aimoviestudio
 
 import android.content.Intent
