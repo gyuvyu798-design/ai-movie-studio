@@ -74,6 +74,7 @@ private fun StudioScreen(prefs: android.content.SharedPreferences) {
     var videoUri by remember { mutableStateOf<Uri?>(null) }
     val timelineClips = remember { mutableStateListOf<Uri>() }
     var narrationTrackFile by remember { mutableStateOf<java.io.File?>(null) }
+    var musicTrackUri by remember { mutableStateOf<Uri?>(null) }
     var busy by remember { mutableStateOf(false) }
     var trimStart by remember { mutableStateOf("0") }
     var trimEnd by remember { mutableStateOf("60") }
@@ -84,6 +85,13 @@ private fun StudioScreen(prefs: android.content.SharedPreferences) {
     var languageMenu by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val context = androidx.compose.ui.platform.LocalContext.current
+    val musicPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+            musicTrackUri = uri
+            status = "Background music selected. It will be mixed into the next MP4 export."
+        }
+    }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) {
             uris.forEach { uri ->
@@ -164,7 +172,7 @@ private fun StudioScreen(prefs: android.content.SharedPreferences) {
                     val startMs = (trimStart.toLongOrNull() ?: 0L) * 1000L
                     val endMs = (trimEnd.toLongOrNull() ?: 0L) * 1000L
                     require(endMs > startMs) { "End time must be greater than start time." }
-                    val temp = exportTrimmedVideo(context, timelineClips.toList(), startMs, endMs, aspectRatio, outputFps.toIntOrNull() ?: 30, zoom, narrationTrackFile)
+                    val temp = exportTrimmedVideo(context, timelineClips.toList(), startMs, endMs, aspectRatio, outputFps.toIntOrNull() ?: 30, zoom, narrationTrackFile, musicTrackUri)
                     withContext(Dispatchers.IO) {
                         context.contentResolver.openOutputStream(destination)?.use { output ->
                             temp.inputStream().use { input -> input.copyTo(output) }
@@ -287,6 +295,14 @@ private fun StudioScreen(prefs: android.content.SharedPreferences) {
                 OutlinedButton(enabled = !busy && videoUri != null, onClick = {
                     videoSaver.launch("Raj-Edited-Video.mp4")
                 }, modifier = Modifier.fillMaxWidth()) { Text(if (narrationTrackFile != null) "Export MP4 + recap voice" else "Export trimmed MP4") }
+                Text("BACKGROUND MUSIC", style = MaterialTheme.typography.titleMedium)
+                OutlinedButton(enabled = !busy, onClick = { musicPicker.launch(arrayOf("audio/*")) }, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (musicTrackUri == null) "Add background music" else "Change background music")
+                }
+                if (musicTrackUri != null) {
+                    Text(musicTrackUri?.lastPathSegment ?: "Music track selected", style = MaterialTheme.typography.bodySmall)
+                    TextButton(enabled = !busy, onClick = { musicTrackUri = null; status = "Background music removed." }) { Text("Remove music track") }
+                }
                 if (narrationTrackFile != null) {
                     Text("Recap voice track is ready and will be mixed with the video's original audio during export.", style = MaterialTheme.typography.bodySmall)
                     TextButton(onClick = {
@@ -436,7 +452,7 @@ private fun readVideoDurationSeconds(context: android.content.Context, uri: Uri)
     (readVideoDurationMs(context, uri) / 1000L).coerceAtLeast(1L)
 
 @OptIn(UnstableApi::class)
-private suspend fun exportTrimmedVideo(context: android.content.Context, uris: List<Uri>, startMs: Long, endMs: Long, aspectRatio: String, fps: Int, zoom: String, narrationTrackFile: java.io.File?): java.io.File =
+private suspend fun exportTrimmedVideo(context: android.content.Context, uris: List<Uri>, startMs: Long, endMs: Long, aspectRatio: String, fps: Int, zoom: String, narrationTrackFile: java.io.File?, musicTrackUri: Uri?): java.io.File =
     suspendCancellableCoroutine { continuation ->
         require(uris.isNotEmpty()) { "Add at least one clip to the timeline." }
         val durationMs = readVideoDurationMs(context, uris.first())
@@ -470,15 +486,17 @@ private suspend fun exportTrimmedVideo(context: android.content.Context, uris: L
         continuation.invokeOnCancellation { transformer.cancel(); output.delete() }
         try {
             val voiceFile = narrationTrackFile?.takeIf { it.exists() && it.length() > 0L }
+            val sequences = mutableListOf(EditedMediaItemSequence.withAudioAndVideoFrom(timelineItems))
             if (voiceFile != null) {
-                val videoSequence = EditedMediaItemSequence.withAudioAndVideoFrom(timelineItems)
                 val narrationItem = EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(voiceFile))).build()
-                val narrationSequence = EditedMediaItemSequence.withAudioFrom(listOf(narrationItem))
-                val composition = Composition.Builder(videoSequence, narrationSequence).build()
-                transformer.start(composition, output.absolutePath)
-            } else {
-                transformer.start(Composition.Builder(EditedMediaItemSequence.withAudioAndVideoFrom(timelineItems)).build(), output.absolutePath)
+                sequences.add(EditedMediaItemSequence.withAudioFrom(listOf(narrationItem)))
             }
+            if (musicTrackUri != null) {
+                val musicItem = EditedMediaItem.Builder(MediaItem.fromUri(musicTrackUri)).build()
+                sequences.add(EditedMediaItemSequence.withAudioFrom(listOf(musicItem)))
+            }
+            val composition = Composition.Builder(*sequences.toTypedArray()).build()
+            transformer.start(composition, output.absolutePath)
         } catch (e: Exception) { output.delete(); if (continuation.isActive) continuation.resumeWithException(e) }
     }
 
