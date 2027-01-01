@@ -16,7 +16,8 @@ Android application for a hybrid movie-recap workflow, targeting modern Android 
 - Select a separate background-music audio file and include it as an additional audio sequence in MP4 composition.
 - Adjust original-video, narration, and background-music levels independently from 0% to 150%.
 - Set background-music fade-in and fade-out durations independently from 0 to 5 seconds (linear gain fades).
-- Export reviewed transcript SRT cues after checking cue numbering, timestamp syntax, cue order, overlaps, and empty text; or export a separate recap SRT draft with estimated timings.
+- Export reviewed transcript SRT cues after checking cue numbering, timestamp syntax and ranges, cue order, overlaps, and empty text; or export a separate recap SRT draft with estimated timings.
+- Run automated JUnit regression tests for SRT validation and generation before packaging.
 - Read the selected video's duration automatically and use it to prefill the trim end time.
 - Validate trim start/end values against the actual first-clip duration before rendering.
 - Trim a selected video interval and export MP4 using Media3 Transformer.
@@ -33,7 +34,7 @@ Android application for a hybrid movie-recap workflow, targeting modern Android 
 - Music duration is read from the selected audio file and the music sequence is clipped to the shorter of the music or video duration; fade-out is scheduled at that clipped sequence end. If duration metadata cannot be read, the exporter falls back to the overall output duration.
 - The current timeline supports sequential video clips, a generated narration overlay, and one background-music sequence. It is not yet a full multi-track editor and does not provide video crossfade transitions, keyframed effects, or waveform editing.
 - Audio mixing, fade processing, output settings, and trim export still need real-device playback/export QA across supported source codecs, audio channel layouts, audio formats, TTS engines, and devices.
-- A working CI build is not equivalent to device QA or a production release.
+- A working CI build and passing unit tests/lint are not equivalent to device QA or a production release. Physical-device checks are still required for Media3 composition, source-codec compatibility, channel mixing, fade curves, TTS engine availability, and long exports.
 
 ## Build
 Use JDK 17 and Android SDK platform 35. Run `gradle assembleDebug`, or use the **Build Android APK** GitHub Actions workflow. The workflow publishes a debug APK artifact after a successful build.
