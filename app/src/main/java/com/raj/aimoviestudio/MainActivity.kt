@@ -22,6 +22,11 @@ import androidx.security.crypto.MasterKey
 import androidx.media3.common.MediaItem
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
+import androidx.media3.transformer.Transformer
+import androidx.media3.transformer.EditedMediaItem
+import androidx.media3.transformer.Composition
+import androidx.media3.transformer.ExportResult
+import androidx.media3.transformer.ExportException
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -32,6 +37,9 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import java.util.Locale
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+import kotlinx.coroutines.suspendCancellableCoroutine
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -53,6 +61,8 @@ private fun StudioScreen(prefs: android.content.SharedPreferences) {
     var status by remember { mutableStateOf("Ready. Import a video to begin.") }
     var videoUri by remember { mutableStateOf<Uri?>(null) }
     var busy by remember { mutableStateOf(false) }
+    var trimStart by remember { mutableStateOf("0") }
+    var trimEnd by remember { mutableStateOf("60") }
     var language by remember { mutableStateOf("မြန်မာ") }
     var languageMenu by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -69,6 +79,29 @@ private fun StudioScreen(prefs: android.content.SharedPreferences) {
             runCatching {
                 context.contentResolver.openOutputStream(uri)?.use { it.write(makeSrt(recap).toByteArray(Charsets.UTF_8)) }
             }.onSuccess { status = "Subtitle file saved." }.onFailure { status = "Subtitle save failed: ${it.message}" }
+        }
+    }
+    val videoSaver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("video/mp4")) { destination ->
+        if (destination != null && videoUri != null) {
+            busy = true
+            status = "Rendering trimmed MP4…"
+            scope.launch {
+                try {
+                    val startMs = (trimStart.toLongOrNull() ?: 0L) * 1000L
+                    val endMs = (trimEnd.toLongOrNull() ?: 0L) * 1000L
+                    require(endMs > startMs) { "End time must be greater than start time." }
+                    val temp = exportTrimmedVideo(context, videoUri!!, startMs, endMs)
+                    withContext(Dispatchers.IO) {
+                        context.contentResolver.openOutputStream(destination)?.use { output ->
+                            temp.inputStream().use { input -> input.copyTo(output) }
+                        } ?: throw IllegalStateException("Could not open destination file")
+                    }
+                    temp.delete()
+                    status = "Trimmed MP4 exported successfully."
+                } catch (e: Exception) {
+                    status = "MP4 export failed: ${e.message ?: "Unknown error"}"
+                } finally { busy = false }
+            }
         }
     }
     val tts = remember { mutableStateOf<TextToSpeech?>(null) }
@@ -132,6 +165,16 @@ private fun StudioScreen(prefs: android.content.SharedPreferences) {
                 }
                 OutlinedTextField(value = notes, onValueChange = { notes = it }, label = { Text("Scene notes / transcript") },
                     minLines = 4, modifier = Modifier.fillMaxWidth())
+                Text("VIDEO TRIM • MP4 EXPORT", style = MaterialTheme.typography.titleMedium)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    OutlinedTextField(value = trimStart, onValueChange = { trimStart = it.filter(Char::isDigit) },
+                        label = { Text("Start (seconds)") }, modifier = Modifier.weight(1f), singleLine = true)
+                    OutlinedTextField(value = trimEnd, onValueChange = { trimEnd = it.filter(Char::isDigit) },
+                        label = { Text("End (seconds)") }, modifier = Modifier.weight(1f), singleLine = true)
+                }
+                OutlinedButton(enabled = !busy && videoUri != null, onClick = {
+                    videoSaver.launch("Raj-Edited-Video.mp4")
+                }, modifier = Modifier.fillMaxWidth()) { Text("Export trimmed MP4") }
                 Button(enabled = !busy && apiKey.isNotBlank() && videoUri != null, onClick = {
                     busy = true; status = "Analysing video frames with Gemini…"
                     scope.launch {
@@ -167,13 +210,35 @@ private fun StudioScreen(prefs: android.content.SharedPreferences) {
                         OutlinedButton(onClick = { subtitleSaver.launch("Raj-Recap.srt") }) { Text("Export SRT") }
                     }
                 }
-                Text("Current pipeline: imports and plays local video, samples up to 8 frames for Gemini scene analysis, generates a recap from returned scene notes, reads the recap with installed Android TTS, and exports a draft SRT. Frame sampling is visual-only; it does not transcribe soundtrack dialogue or produce time-synchronised dubbing. Full timeline editing and final MP4 rendering are not included yet.", style = MaterialTheme.typography.bodySmall)
+                Text("Implemented: video import/playback, Gemini visual scene analysis, recap generation, Android TTS preview, draft SRT, and trimmed MP4 export. The trim export keeps the source encoding and only cuts the selected interval; it does not yet add synchronised dubbing, timed speech subtitles, transitions, effects, multi-track editing, or 9:16 / 16:9 reframing.", style = MaterialTheme.typography.bodySmall)
             }
         }
     }
 }
 
 
+
+
+private suspend fun exportTrimmedVideo(context: android.content.Context, uri: Uri, startMs: Long, endMs: Long): java.io.File =
+    suspendCancellableCoroutine { continuation ->
+        val output = java.io.File(context.cacheDir, "raj-export-${System.currentTimeMillis()}.mp4")
+        val item = MediaItem.Builder().setUri(uri).setClippingConfiguration(
+            MediaItem.ClippingConfiguration.Builder().setStartPositionMs(startMs).setEndPositionMs(endMs).build()
+        ).build()
+        val edited = EditedMediaItem.Builder(item).build()
+        val transformer = Transformer.Builder(context).addListener(object : Transformer.Listener {
+            override fun onCompleted(composition: Composition, exportResult: ExportResult) {
+                if (continuation.isActive) continuation.resume(output)
+            }
+            override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) {
+                output.delete()
+                if (continuation.isActive) continuation.resumeWithException(exportException)
+            }
+        }).build()
+        continuation.invokeOnCancellation { transformer.cancel(); output.delete() }
+        try { transformer.start(edited, output.absolutePath) }
+        catch (e: Exception) { output.delete(); if (continuation.isActive) continuation.resumeWithException(e) }
+    }
 
 private fun testGemini(key: String): String {
     val payload = JSONObject().put("contents", org.json.JSONArray().put(
