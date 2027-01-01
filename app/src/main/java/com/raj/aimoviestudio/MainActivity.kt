@@ -346,9 +346,9 @@ private fun StudioScreen(prefs: android.content.SharedPreferences) {
                     Text(musicTrackUri?.lastPathSegment ?: "Music track selected", style = MaterialTheme.typography.bodySmall)
                     Text("Music volume · ${(musicVolume * 100).toInt()}%")
                     Slider(value = musicVolume, onValueChange = { musicVolume = it }, valueRange = 0f..1.5f)
-                    Text("Music fade in · \${musicFadeInMs / 1000f}s")
+                    Text("Music fade in · ${musicFadeInMs / 1000f}s")
                     Slider(value = musicFadeInMs.toFloat(), onValueChange = { musicFadeInMs = it.toInt() }, valueRange = 0f..5000f)
-                    Text("Music fade out · \${musicFadeOutMs / 1000f}s")
+                    Text("Music fade out · ${musicFadeOutMs / 1000f}s")
                     Slider(value = musicFadeOutMs.toFloat(), onValueChange = { musicFadeOutMs = it.toInt() }, valueRange = 0f..5000f)
                     TextButton(enabled = !busy, onClick = { musicTrackUri = null; status = "Background music removed." }) { Text("Remove music track") }
                 }
