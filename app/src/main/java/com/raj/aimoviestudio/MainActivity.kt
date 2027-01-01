@@ -59,6 +59,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 
 private val geminiHttpClient: OkHttpClient by lazy { OkHttpClient.Builder().connectTimeout(30, TimeUnit.SECONDS).writeTimeout(120, TimeUnit.SECONDS).readTimeout(120, TimeUnit.SECONDS).callTimeout(180, TimeUnit.SECONDS).build() }
 
+@androidx.media3.common.util.UnstableApi
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -527,6 +528,7 @@ private fun readVideoDurationSeconds(context: android.content.Context, uri: Uri)
     (readVideoDurationMs(context, uri) / 1000L).coerceAtLeast(1L)
 
 @UnstableApi
+@androidx.media3.common.util.UnstableApi
 private suspend fun exportTrimmedVideo(context: android.content.Context, uris: List<Uri>, startMs: Long, endMs: Long, aspectRatio: String, fps: Int, zoom: String, narrationTrackFile: java.io.File?, musicTrackUri: Uri?, sourceVolume: Float, narrationVolume: Float, musicVolume: Float, musicFadeInMs: Long, musicFadeOutMs: Long): java.io.File =
     suspendCancellableCoroutine { continuation ->
         require(uris.isNotEmpty()) { "Add at least one clip to the timeline." }
@@ -596,6 +598,7 @@ private suspend fun exportTrimmedVideo(context: android.content.Context, uris: L
         } catch (e: Exception) { output.delete(); if (continuation.isActive) continuation.resumeWithException(e) }
     }
 
+@androidx.media3.common.util.UnstableApi
 private fun createVolumeProcessors(volume: Float, durationMs: Long = 0L, fadeInMs: Long = 0L, fadeOutMs: Long = 0L): List<androidx.media3.common.audio.AudioProcessor> {
     val processors = mutableListOf<androidx.media3.common.audio.AudioProcessor>()
     val gain = volume.coerceIn(0f, 1.5f)
