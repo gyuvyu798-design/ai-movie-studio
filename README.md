@@ -3,7 +3,8 @@
 Android application for a hybrid movie-recap workflow, targeting modern Android phones.
 
 ## Implemented in the current branch
-- Import MP4/MKV/MOV through Android's document picker and play with Media3.
+- Import one or multiple MP4/MKV/MOV clips through Android's document picker and play the first clip with Media3.
+- Arrange an ordered clip list, move clips up/down, remove clips, and concatenate the sequence into a single MP4. The trim range applies to the first clip; subsequent clips are included in full.
 - Store a user-supplied Gemini API key using AndroidX encrypted preferences.
 - Sample up to eight frames across an imported video and submit them as image inputs to Gemini for visual scene notes.
 - Extract the source audio track and submit it to Gemini for Burmese or English transcription (inline audio request is limited to 13 MB extracted audio).
@@ -25,7 +26,7 @@ Android application for a hybrid movie-recap workflow, targeting modern Android 
 - Audio transcription and SRT timing depend on Gemini's audio understanding and timestamp estimates; they are not guaranteed word-level forced alignment and must be reviewed.
 - Long audio tracks that exceed the inline request size limit need to be shortened before transcription.
 - Narration mixing is newly implemented but still requires real-device validation across TTS engines, source audio channel layouts, and codecs; the narration begins at the start of the selected export interval and is not automatically aligned to individual dialogue.
-- The current composition supports one generated narration overlay, not a user-editable multi-track timeline, transitions, creative effects, keyframed zoom, or independent music tracks.
+- The current timeline supports sequential video clips and one generated narration overlay. It is not yet a full multi-track editor and does not provide crossfade transitions, independent music tracks, or keyframed effects.
 - Output settings and trim export need real-device playback/export QA across supported source codecs and devices.
 - A working CI build is not equivalent to device QA or a production release.
 
