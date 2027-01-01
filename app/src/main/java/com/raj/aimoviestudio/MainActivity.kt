@@ -526,10 +526,10 @@ private suspend fun exportTrimmedVideo(context: android.content.Context, uris: L
         }).build()
         continuation.invokeOnCancellation { transformer.cancel(); output.delete() }
         try {
+            val outputDurationMs = (endMs - startMs) + uris.drop(1).sumOf { readVideoDurationMs(context, it) }
             val voiceFile = narrationTrackFile?.takeIf { it.exists() && it.length() > 0L }
             val sequences = mutableListOf(EditedMediaItemSequence(timelineItems))
             if (voiceFile != null) {
-                val outputDurationMs = (endMs - startMs) + uris.drop(1).sumOf { readVideoDurationMs(context, it) }
                 val narrationMediaItem = MediaItem.Builder().setUri(Uri.fromFile(voiceFile)).setClippingConfiguration(
                     MediaItem.ClippingConfiguration.Builder().setStartPositionMs(0L).setEndPositionMs(outputDurationMs).build()
                 ).build()
