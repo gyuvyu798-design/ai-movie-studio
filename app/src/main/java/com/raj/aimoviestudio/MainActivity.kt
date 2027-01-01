@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.dp
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import androidx.media3.common.MediaItem
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import androidx.media3.transformer.Transformer
@@ -219,6 +220,7 @@ private fun StudioScreen(prefs: android.content.SharedPreferences) {
 
 
 
+@OptIn(UnstableApi::class)
 private suspend fun exportTrimmedVideo(context: android.content.Context, uri: Uri, startMs: Long, endMs: Long): java.io.File =
     suspendCancellableCoroutine { continuation ->
         val output = java.io.File(context.cacheDir, "raj-export-${System.currentTimeMillis()}.mp4")
