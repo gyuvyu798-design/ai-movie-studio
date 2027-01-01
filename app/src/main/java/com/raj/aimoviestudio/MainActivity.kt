@@ -29,6 +29,8 @@ import androidx.media3.transformer.EditedMediaItem
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.ExportException
+import androidx.media3.transformer.Effects
+import androidx.media3.effect.Presentation
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -65,6 +67,8 @@ private fun StudioScreen(prefs: android.content.SharedPreferences) {
     var busy by remember { mutableStateOf(false) }
     var trimStart by remember { mutableStateOf("0") }
     var trimEnd by remember { mutableStateOf("60") }
+    var aspectRatio by remember { mutableStateOf("9:16") }
+    var outputFps by remember { mutableStateOf("30") }
     var language by remember { mutableStateOf("မြန်မာ") }
     var languageMenu by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -92,7 +96,7 @@ private fun StudioScreen(prefs: android.content.SharedPreferences) {
                     val startMs = (trimStart.toLongOrNull() ?: 0L) * 1000L
                     val endMs = (trimEnd.toLongOrNull() ?: 0L) * 1000L
                     require(endMs > startMs) { "End time must be greater than start time." }
-                    val temp = exportTrimmedVideo(context, videoUri!!, startMs, endMs)
+                    val temp = exportTrimmedVideo(context, videoUri!!, startMs, endMs, aspectRatio, outputFps.toIntOrNull() ?: 30)
                     withContext(Dispatchers.IO) {
                         context.contentResolver.openOutputStream(destination)?.use { output ->
                             temp.inputStream().use { input -> input.copyTo(output) }
@@ -169,6 +173,20 @@ private fun StudioScreen(prefs: android.content.SharedPreferences) {
                     minLines = 4, modifier = Modifier.fillMaxWidth())
                 Text("VIDEO TRIM • MP4 EXPORT", style = MaterialTheme.typography.titleMedium)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Aspect ratio", style = MaterialTheme.typography.labelMedium)
+                        listOf("9:16", "16:9").forEach { option ->
+                            Row { RadioButton(selected = aspectRatio == option, onClick = { aspectRatio = option }); Text(option, modifier = Modifier.padding(top = 12.dp)) }
+                        }
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text("Frame rate cap", style = MaterialTheme.typography.labelMedium)
+                        listOf("30", "60").forEach { option ->
+                            Row { RadioButton(selected = outputFps == option, onClick = { outputFps = option }); Text(option + " fps", modifier = Modifier.padding(top = 12.dp)) }
+                        }
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     OutlinedTextField(value = trimStart, onValueChange = { trimStart = it.filter(Char::isDigit) },
                         label = { Text("Start (seconds)") }, modifier = Modifier.weight(1f), singleLine = true)
                     OutlinedTextField(value = trimEnd, onValueChange = { trimEnd = it.filter(Char::isDigit) },
@@ -212,7 +230,7 @@ private fun StudioScreen(prefs: android.content.SharedPreferences) {
                         OutlinedButton(onClick = { subtitleSaver.launch("Raj-Recap.srt") }) { Text("Export SRT") }
                     }
                 }
-                Text("Implemented: video import/playback, Gemini visual scene analysis, recap generation, Android TTS preview, draft SRT, and trimmed MP4 export. The trim export keeps the source encoding and only cuts the selected interval; it does not yet add synchronised dubbing, timed speech subtitles, transitions, effects, multi-track editing, or 9:16 / 16:9 reframing.", style = MaterialTheme.typography.bodySmall)
+                Text("Implemented: video import/playback, Gemini visual scene analysis, recap generation, Android TTS preview, draft SRT, and trimmed MP4 export. The trim export now applies a 9:16 or 16:9 canvas and a 30/60 fps maximum frame-rate setting. It does not yet add synchronised dubbing, speech-timed subtitles, transitions, creative effects, or a multi-track timeline.", style = MaterialTheme.typography.bodySmall)
             }
         }
     }
@@ -222,13 +240,17 @@ private fun StudioScreen(prefs: android.content.SharedPreferences) {
 
 
 @OptIn(UnstableApi::class)
-private suspend fun exportTrimmedVideo(context: android.content.Context, uri: Uri, startMs: Long, endMs: Long): java.io.File =
+private suspend fun exportTrimmedVideo(context: android.content.Context, uri: Uri, startMs: Long, endMs: Long, aspectRatio: String, fps: Int): java.io.File =
     suspendCancellableCoroutine { continuation ->
         val output = java.io.File(context.cacheDir, "raj-export-${System.currentTimeMillis()}.mp4")
         val item = MediaItem.Builder().setUri(uri).setClippingConfiguration(
             MediaItem.ClippingConfiguration.Builder().setStartPositionMs(startMs).setEndPositionMs(endMs).build()
         ).build()
-        val edited = EditedMediaItem.Builder(item).build()
+        val targetWidth = if (aspectRatio == "9:16") 1080 else 1920
+        val targetHeight = if (aspectRatio == "9:16") 1920 else 1080
+        val presentation = Presentation.createForWidthAndHeight(targetWidth, targetHeight, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP)
+        val effects = Effects(emptyList(), listOf(presentation))
+        val edited = EditedMediaItem.Builder(item).setEffects(effects).setFrameRate(fps).build()
         val transformer = Transformer.Builder(context).addListener(object : Transformer.Listener {
             override fun onCompleted(composition: Composition, exportResult: ExportResult) {
                 if (continuation.isActive) continuation.resume(output)
