@@ -77,7 +77,17 @@ private fun StudioScreen(prefs: android.content.SharedPreferences) {
         if (uri != null) {
             runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
             videoUri = uri
-            status = "Video selected. Add a transcript or scene notes to create a recap."
+            status = "Reading video duration…"
+            scope.launch {
+                try {
+                    val durationSeconds = withContext(Dispatchers.IO) { readVideoDurationSeconds(context, uri) }
+                    trimStart = "0"
+                    trimEnd = durationSeconds.toString()
+                    status = "Video ready (" + durationSeconds + "s). Add scene notes or run AI scene analysis."
+                } catch (e: Exception) {
+                    status = "Video selected, but duration could not be read: " + (e.message ?: "unknown error")
+                }
+            }
         }
     }
     val subtitleSaver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/x-subrip")) { uri ->
@@ -239,10 +249,29 @@ private fun StudioScreen(prefs: android.content.SharedPreferences) {
 
 
 
+private fun readVideoDurationMs(context: android.content.Context, uri: Uri): Long {
+    val retriever = MediaMetadataRetriever()
+    return try {
+        retriever.setDataSource(context, uri)
+        retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
+            ?.takeIf { it > 0L } ?: throw IllegalStateException("Could not read video duration")
+    } finally {
+        retriever.release()
+    }
+}
+
+private fun readVideoDurationSeconds(context: android.content.Context, uri: Uri): Long =
+    (readVideoDurationMs(context, uri) / 1000L).coerceAtLeast(1L)
+
 @OptIn(UnstableApi::class)
 private suspend fun exportTrimmedVideo(context: android.content.Context, uri: Uri, startMs: Long, endMs: Long, aspectRatio: String, fps: Int): java.io.File =
     suspendCancellableCoroutine { continuation ->
-        val output = java.io.File(context.cacheDir, "raj-export-${System.currentTimeMillis()}.mp4")
+        val durationMs = readVideoDurationMs(context, uri)
+        require(startMs >= 0L) { "Start time cannot be negative." }
+        require(endMs > startMs) { "End time must be greater than start time." }
+        require(endMs <= durationMs) { "End time exceeds the video duration (" + (durationMs / 1000L) + "s)." }
+        require(fps == 30 || fps == 60) { "Frame rate must be 30 or 60 fps." }
+        val output = java.io.File(context.cacheDir, "raj-export-" + System.currentTimeMillis() + ".mp4")
         val item = MediaItem.Builder().setUri(uri).setClippingConfiguration(
             MediaItem.ClippingConfiguration.Builder().setStartPositionMs(startMs).setEndPositionMs(endMs).build()
         ).build()
