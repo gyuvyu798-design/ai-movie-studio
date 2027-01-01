@@ -245,6 +245,11 @@ private fun StudioScreen(prefs: android.content.SharedPreferences) {
                     }
                 }, modifier = Modifier.fillMaxWidth()) { Text(if (busy) "Working…" else "Generate AI recap") }
                 Text(status, style = MaterialTheme.typography.bodySmall)
+                if (audioTranscript.isNotBlank()) {
+                    Text("AUDIO TRANSCRIPT", style = MaterialTheme.typography.titleMedium)
+                    Text(audioTranscript)
+                    Text(if (subtitleDraft.isNotBlank()) "Timestamped SRT draft ready for export." else "No SRT cues were returned; export will use estimated recap timings.", style = MaterialTheme.typography.bodySmall)
+                }
                 if (recap.isNotBlank()) {
                     Text("RECAP SCRIPT", style = MaterialTheme.typography.titleMedium)
                     Text(recap)
@@ -297,7 +302,7 @@ private fun transcribeVideoAudio(context: android.content.Context, uri: Uri, key
             info.flags = extractor.sampleFlags
             muxer.writeSampleData(targetTrack, buffer, info)
             extractor.advance()
-            if (audioFile.length() > 18L * 1024L * 1024L) throw IllegalStateException("Audio exceeds 18 MB. Choose a shorter video.")
+            if (audioFile.length() > 13L * 1024L * 1024L) throw IllegalStateException("Audio exceeds 13 MB. Choose a shorter video.")
         }
         muxer.stop()
         val languageName = if (language == "မြန်မာ") "Burmese (Myanmar)" else "English"
