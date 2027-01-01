@@ -36,6 +36,8 @@ import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.Effects
 import androidx.media3.effect.Presentation
 import androidx.media3.effect.ScaleAndRotateTransformation
+import androidx.media3.common.audio.ChannelMixingAudioProcessor
+import androidx.media3.common.audio.ChannelMixingMatrix
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -78,6 +80,9 @@ private fun StudioScreen(prefs: android.content.SharedPreferences) {
     val timelineClips = remember { mutableStateListOf<Uri>() }
     var narrationTrackFile by remember { mutableStateOf<java.io.File?>(null) }
     var musicTrackUri by remember { mutableStateOf<Uri?>(null) }
+    var sourceVolume by remember { mutableFloatStateOf(1.0f) }
+    var narrationVolume by remember { mutableFloatStateOf(1.0f) }
+    var musicVolume by remember { mutableFloatStateOf(0.25f) }
     var busy by remember { mutableStateOf(false) }
     var trimStart by remember { mutableStateOf("0") }
     var trimEnd by remember { mutableStateOf("60") }
@@ -175,7 +180,7 @@ private fun StudioScreen(prefs: android.content.SharedPreferences) {
                     val startMs = (trimStart.toLongOrNull() ?: 0L) * 1000L
                     val endMs = (trimEnd.toLongOrNull() ?: 0L) * 1000L
                     require(endMs > startMs) { "End time must be greater than start time." }
-                    val temp = exportTrimmedVideo(context, timelineClips.toList(), startMs, endMs, aspectRatio, outputFps.toIntOrNull() ?: 30, zoom, narrationTrackFile, musicTrackUri)
+                    val temp = exportTrimmedVideo(context, timelineClips.toList(), startMs, endMs, aspectRatio, outputFps.toIntOrNull() ?: 30, zoom, narrationTrackFile, musicTrackUri, sourceVolume, narrationVolume, musicVolume)
                     withContext(Dispatchers.IO) {
                         context.contentResolver.openOutputStream(destination)?.use { output ->
                             temp.inputStream().use { input -> input.copyTo(output) }
@@ -324,12 +329,19 @@ private fun StudioScreen(prefs: android.content.SharedPreferences) {
                 OutlinedButton(enabled = !busy && videoUri != null, onClick = {
                     videoSaver.launch("Raj-Edited-Video.mp4")
                 }, modifier = Modifier.fillMaxWidth()) { Text(if (narrationTrackFile != null) "Export MP4 + recap voice" else "Export trimmed MP4") }
+                Text("AUDIO MIXER", style = MaterialTheme.typography.titleMedium)
+                Text("Original video audio · ${(sourceVolume * 100).toInt()}%")
+                Slider(value = sourceVolume, onValueChange = { sourceVolume = it }, valueRange = 0f..1.5f)
+                Text("Recap narration · ${(narrationVolume * 100).toInt()}%")
+                Slider(value = narrationVolume, onValueChange = { narrationVolume = it }, valueRange = 0f..1.5f)
                 Text("BACKGROUND MUSIC", style = MaterialTheme.typography.titleMedium)
                 OutlinedButton(enabled = !busy, onClick = { musicPicker.launch(arrayOf("audio/*")) }, modifier = Modifier.fillMaxWidth()) {
                     Text(if (musicTrackUri == null) "Add background music" else "Change background music")
                 }
                 if (musicTrackUri != null) {
                     Text(musicTrackUri?.lastPathSegment ?: "Music track selected", style = MaterialTheme.typography.bodySmall)
+                    Text("Music volume · ${(musicVolume * 100).toInt()}%")
+                    Slider(value = musicVolume, onValueChange = { musicVolume = it }, valueRange = 0f..1.5f)
                     TextButton(enabled = !busy, onClick = { musicTrackUri = null; status = "Background music removed." }) { Text("Remove music track") }
                 }
                 if (narrationTrackFile != null) {
@@ -406,7 +418,7 @@ private fun StudioScreen(prefs: android.content.SharedPreferences) {
                         }, modifier = Modifier.weight(1f)) { Text("Export voice audio") }
                     }
                 }
-                Text("Current capabilities: multi-clip sequential timeline with reorder/remove, Gemini visual scene analysis and audio transcription, recap generation, Burmese/English Android TTS, editable SRT draft, and MP4 export with optional recap voice and background-music tracks. Export supports 9:16 or 16:9, 100/125/150% crop zoom, and a 30/60 fps maximum frame-rate setting. Subtitle timestamps are AI estimates and require review; recap narration is an overlay, not dialogue-aligned dubbing. Transitions, per-track volume/fades, and a full multi-track editing UI are not implemented yet.", style = MaterialTheme.typography.bodySmall)
+                Text("Current capabilities: multi-clip sequential timeline with reorder/remove, Gemini visual scene analysis and audio transcription, recap generation, Burmese/English Android TTS, editable SRT draft, and MP4 export with optional recap voice and background-music tracks. Export supports 9:16 or 16:9, 100/125/150% crop zoom, 30/60 fps maximum frame-rate setting, and independent source/narration/music volume controls. Subtitle timestamps are AI estimates and require review; recap narration is an overlay, not dialogue-aligned dubbing. Transitions, audio fades, and a full multi-track editing UI are not implemented yet.", style = MaterialTheme.typography.bodySmall)
             }
         }
     }
@@ -481,7 +493,7 @@ private fun readVideoDurationSeconds(context: android.content.Context, uri: Uri)
     (readVideoDurationMs(context, uri) / 1000L).coerceAtLeast(1L)
 
 @OptIn(UnstableApi::class)
-private suspend fun exportTrimmedVideo(context: android.content.Context, uris: List<Uri>, startMs: Long, endMs: Long, aspectRatio: String, fps: Int, zoom: String, narrationTrackFile: java.io.File?, musicTrackUri: Uri?): java.io.File =
+private suspend fun exportTrimmedVideo(context: android.content.Context, uris: List<Uri>, startMs: Long, endMs: Long, aspectRatio: String, fps: Int, zoom: String, narrationTrackFile: java.io.File?, musicTrackUri: Uri?, sourceVolume: Float, narrationVolume: Float, musicVolume: Float): java.io.File =
     suspendCancellableCoroutine { continuation ->
         require(uris.isNotEmpty()) { "Add at least one clip to the timeline." }
         val durationMs = readVideoDurationMs(context, uris.first())
@@ -501,7 +513,7 @@ private suspend fun exportTrimmedVideo(context: android.content.Context, uris: L
                 add(Presentation.createForWidthAndHeight(width, height, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP))
                 if (zoomFactor > 1.0f) add(ScaleAndRotateTransformation.Builder().setScale(zoomFactor, zoomFactor).build())
             }
-            EditedMediaItem.Builder(item).setEffects(Effects(emptyList(), videoEffects)).setFrameRate(fps).build()
+            EditedMediaItem.Builder(item).setEffects(Effects(createVolumeProcessors(sourceVolume), videoEffects)).setFrameRate(fps).build()
         }
         val transformer = Transformer.Builder(context).addListener(object : Transformer.Listener {
             override fun onCompleted(composition: Composition, exportResult: ExportResult) {
@@ -517,16 +529,19 @@ private suspend fun exportTrimmedVideo(context: android.content.Context, uris: L
             val voiceFile = narrationTrackFile?.takeIf { it.exists() && it.length() > 0L }
             val sequences = mutableListOf(EditedMediaItemSequence(timelineItems))
             if (voiceFile != null) {
-                val narrationItem = EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(voiceFile))).build()
+                val outputDurationMs = (endMs - startMs) + uris.drop(1).sumOf { readVideoDurationMs(context, it) }
+                val narrationMediaItem = MediaItem.Builder().setUri(Uri.fromFile(voiceFile)).setClippingConfiguration(
+                    MediaItem.ClippingConfiguration.Builder().setStartPositionMs(0L).setEndPositionMs(outputDurationMs).build()
+                ).build()
+                val narrationItem = EditedMediaItem.Builder(narrationMediaItem).setEffects(Effects(createVolumeProcessors(narrationVolume), emptyList())).build()
                 sequences.add(EditedMediaItemSequence(listOf(narrationItem)))
             }
             if (musicTrackUri != null) {
-                val outputDurationMs = (endMs - startMs) + uris.drop(1).sumOf { readVideoDurationMs(context, it) }
                 val musicItem = EditedMediaItem.Builder(
                     MediaItem.Builder().setUri(musicTrackUri).setClippingConfiguration(
                         MediaItem.ClippingConfiguration.Builder().setStartPositionMs(0L).setEndPositionMs(outputDurationMs).build()
                     ).build()
-                ).build()
+                ).setEffects(Effects(createVolumeProcessors(musicVolume), emptyList())).build()
                 sequences.add(EditedMediaItemSequence(listOf(musicItem)))
             }
             require(sequences.isNotEmpty()) { "No media sequence to export." }
@@ -534,6 +549,17 @@ private suspend fun exportTrimmedVideo(context: android.content.Context, uris: L
             transformer.start(composition, output.absolutePath)
         } catch (e: Exception) { output.delete(); if (continuation.isActive) continuation.resumeWithException(e) }
     }
+
+private fun createVolumeProcessors(volume: Float): List<androidx.media3.common.audio.AudioProcessor> {
+    val gain = volume.coerceIn(0f, 1.5f)
+    if (gain == 1f) return emptyList()
+    val processor = ChannelMixingAudioProcessor()
+    for (channels in 1..6) {
+        val matrix = ChannelMixingMatrix.createForConstantPower(channels, channels).scaleBy(gain)
+        processor.putChannelMixingMatrix(matrix)
+    }
+    return listOf(processor)
+}
 
 private fun testGemini(key: String): String {
     val payload = JSONObject().put("contents", org.json.JSONArray().put(
