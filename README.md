@@ -29,7 +29,7 @@ Android application for a hybrid movie-recap workflow, targeting modern Android 
 - Audio transcription and SRT timing depend on Gemini's audio understanding and timestamp estimates; they are not guaranteed word-level forced alignment and must be reviewed.
 - Long audio tracks that exceed the inline request size limit need to be shortened before transcription.
 - Narration begins at the start of the selected export interval and is not automatically aligned to individual dialogue.
-- Music fade-out is currently scheduled against the overall output duration. If the selected music file ends earlier than the video, its fade-out may not occur at the music file's own end.
+- Music duration is read from the selected audio file and the music sequence is clipped to the shorter of the music or video duration; fade-out is scheduled at that clipped sequence end. If duration metadata cannot be read, the exporter falls back to the overall output duration.
 - The current timeline supports sequential video clips, a generated narration overlay, and one background-music sequence. It is not yet a full multi-track editor and does not provide video crossfade transitions, keyframed effects, or waveform editing.
 - Audio mixing, fade processing, output settings, and trim export still need real-device playback/export QA across supported source codecs, audio channel layouts, audio formats, TTS engines, and devices.
 - A working CI build is not equivalent to device QA or a production release.
