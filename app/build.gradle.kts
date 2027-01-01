@@ -4,7 +4,7 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 android {
-    namespace = "com.raj.movie studio".replace(" ", "")
+    namespace = "com.raj.aimoviestudio"
     compileSdk = 35
     defaultConfig {
         applicationId = "com.raj.aimoviestudio"
