@@ -486,6 +486,17 @@ private fun transcribeVideoAudio(context: android.content.Context, uri: Uri, key
         }
     } finally { runCatching { muxer?.release() }; extractor.release(); audioFile.delete() }
 }
+private fun readAudioDurationMs(context: android.content.Context, uri: Uri): Long {
+    val retriever = MediaMetadataRetriever()
+    return try {
+        retriever.setDataSource(context, uri)
+        retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
+            ?.takeIf { it > 0L } ?: throw IllegalStateException("Could not read background music duration")
+    } finally {
+        retriever.release()
+    }
+}
+
 private fun readVideoDurationMs(context: android.content.Context, uri: Uri): Long {
     val retriever = MediaMetadataRetriever()
     return try {
@@ -545,11 +556,14 @@ private suspend fun exportTrimmedVideo(context: android.content.Context, uris: L
                 sequences.add(EditedMediaItemSequence(listOf(narrationItem)))
             }
             if (musicTrackUri != null) {
+                // Fade the music at its own end when its duration is shorter than the video.
+                val musicDurationMs = runCatching { readAudioDurationMs(context, musicTrackUri) }
+                    .getOrNull()?.coerceAtMost(outputDurationMs) ?: outputDurationMs
                 val musicItem = EditedMediaItem.Builder(
                     MediaItem.Builder().setUri(musicTrackUri).setClippingConfiguration(
-                        MediaItem.ClippingConfiguration.Builder().setStartPositionMs(0L).setEndPositionMs(outputDurationMs).build()
+                        MediaItem.ClippingConfiguration.Builder().setStartPositionMs(0L).setEndPositionMs(musicDurationMs).build()
                     ).build()
-                ).setEffects(Effects(createVolumeProcessors(musicVolume, outputDurationMs, musicFadeInMs, musicFadeOutMs), emptyList())).build()
+                ).setEffects(Effects(createVolumeProcessors(musicVolume, musicDurationMs, musicFadeInMs, musicFadeOutMs), emptyList())).build()
                 sequences.add(EditedMediaItemSequence(listOf(musicItem)))
             }
             require(sequences.isNotEmpty()) { "No media sequence to export." }
