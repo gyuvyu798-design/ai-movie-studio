@@ -7,10 +7,10 @@ Android application for a hybrid movie-recap workflow, targeting modern Android 
 - Store a user-supplied Gemini API key using AndroidX encrypted preferences.
 - Sample up to eight frames across an imported video and submit them as image inputs to Gemini for visual scene notes.
 - Extract the source audio track and submit it to Gemini for Burmese or English transcription (inline audio request is limited to 13 MB extracted audio).
-- Request a timestamped SRT draft from Gemini and preview the returned transcript in the app.
+- Request a timestamped SRT draft from Gemini, review and edit cue text/timestamps in the app, and export the reviewed SRT independently of recap generation.
 - Generate a Burmese or English recap from supplied notes or Gemini scene-analysis output.
 - Read the recap using the Android TTS voice installed on the device.
-- Export a draft SRT file (estimated timings only).
+- Export reviewed transcript SRT cues, or a separate recap SRT draft with estimated timings.
 - Read the selected video's duration automatically and use it to prefill the trim end time.
 - Validate trim start/end values against the actual source duration before rendering.
 - Trim a selected video interval and export MP4 using Media3 Transformer.
