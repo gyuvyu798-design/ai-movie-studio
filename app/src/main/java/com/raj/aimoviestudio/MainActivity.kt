@@ -46,9 +46,12 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import java.util.Locale
+import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.suspendCancellableCoroutine
+
+private val geminiHttpClient: OkHttpClient by lazy { OkHttpClient.Builder().connectTimeout(30, TimeUnit.SECONDS).writeTimeout(120, TimeUnit.SECONDS).readTimeout(120, TimeUnit.SECONDS).callTimeout(180, TimeUnit.SECONDS).build() }
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -453,7 +456,7 @@ private fun transcribeVideoAudio(context: android.content.Context, uri: Uri, key
         val payload = JSONObject().put("contents", org.json.JSONArray().put(JSONObject().put("parts", parts)))
         val request = Request.Builder().url("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent")
             .addHeader("x-goog-api-key", key).post(payload.toString().toRequestBody("application/json".toMediaType())).build()
-        OkHttpClient().newCall(request).execute().use { response ->
+        geminiHttpClient.newCall(request).execute().use { response ->
             val body = response.body?.string().orEmpty()
             if (!response.isSuccessful) throw IllegalStateException("Gemini HTTP " + response.code + ": " + body.take(300))
             val answer = JSONObject(body).getJSONArray("candidates").getJSONObject(0).getJSONObject("content").getJSONArray("parts").getJSONObject(0).getString("text")
@@ -540,7 +543,7 @@ private fun testGemini(key: String): String {
         .url("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent")
         .addHeader("x-goog-api-key", key)
         .post(payload.toString().toRequestBody("application/json".toMediaType())).build()
-    OkHttpClient().newCall(request).execute().use { response ->
+    geminiHttpClient.newCall(request).execute().use { response ->
         val body = response.body?.string().orEmpty()
         if (!response.isSuccessful) throw IllegalStateException("Gemini HTTP " + response.code + ": " + body.take(240))
         val text = JSONObject(body).getJSONArray("candidates").getJSONObject(0)
@@ -584,7 +587,7 @@ private fun analyseVideo(context: android.content.Context, uri: Uri, key: String
             .url("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent")
             .addHeader("x-goog-api-key", key)
             .post(payload.toString().toRequestBody("application/json".toMediaType())).build()
-        OkHttpClient().newCall(request).execute().use { response ->
+        geminiHttpClient.newCall(request).execute().use { response ->
             val body = response.body?.string().orEmpty()
             if (!response.isSuccessful) throw IllegalStateException("Gemini HTTP " + response.code + ": " + body.take(300))
             return JSONObject(body).getJSONArray("candidates").getJSONObject(0)
@@ -602,7 +605,7 @@ private fun generateRecap(key: String, notes: String, language: String): String 
         .url("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent")
         .addHeader("x-goog-api-key", key)
         .post(json.toString().toRequestBody("application/json".toMediaType())).build()
-    OkHttpClient().newCall(request).execute().use { response ->
+    geminiHttpClient.newCall(request).execute().use { response ->
         val body = response.body?.string().orEmpty()
         if (!response.isSuccessful) throw IllegalStateException("Gemini HTTP ${response.code}: ${body.take(300)}")
         val root = JSONObject(body)
