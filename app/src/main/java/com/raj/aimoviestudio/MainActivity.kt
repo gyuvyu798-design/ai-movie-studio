@@ -492,7 +492,12 @@ private suspend fun exportTrimmedVideo(context: android.content.Context, uris: L
                 sequences.add(EditedMediaItemSequence.withAudioFrom(listOf(narrationItem)))
             }
             if (musicTrackUri != null) {
-                val musicItem = EditedMediaItem.Builder(MediaItem.fromUri(musicTrackUri)).build()
+                val outputDurationMs = (endMs - startMs) + uris.drop(1).sumOf { readVideoDurationMs(context, it) }
+                val musicItem = EditedMediaItem.Builder(
+                    MediaItem.Builder().setUri(musicTrackUri).setClippingConfiguration(
+                        MediaItem.ClippingConfiguration.Builder().setStartPositionMs(0L).setEndPositionMs(outputDurationMs).build()
+                    ).build()
+                ).build()
                 sequences.add(EditedMediaItemSequence.withAudioFrom(listOf(musicItem)))
             }
             val composition = Composition.Builder(*sequences.toTypedArray()).build()
