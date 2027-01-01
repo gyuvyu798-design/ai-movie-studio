@@ -185,13 +185,16 @@ private fun StudioScreen(prefs: android.content.SharedPreferences) {
                     val endMs = (trimEnd.toLongOrNull() ?: 0L) * 1000L
                     require(endMs > startMs) { "End time must be greater than start time." }
                     val temp = exportTrimmedVideo(context, timelineClips.toList(), startMs, endMs, aspectRatio, outputFps.toIntOrNull() ?: 30, zoom, narrationTrackFile, musicTrackUri, sourceVolume, narrationVolume, musicVolume, musicFadeInMs.toLong(), musicFadeOutMs.toLong())
-                    withContext(Dispatchers.IO) {
-                        context.contentResolver.openOutputStream(destination)?.use { output ->
-                            temp.inputStream().use { input -> input.copyTo(output) }
-                        } ?: throw IllegalStateException("Could not open destination file")
+                    try {
+                        withContext(Dispatchers.IO) {
+                            context.contentResolver.openOutputStream(destination)?.use { output ->
+                                temp.inputStream().use { input -> input.copyTo(output) }
+                            } ?: throw IllegalStateException("Could not open destination file")
+                        }
+                    } finally {
+                        temp.delete()
                     }
-                    temp.delete()
-                    status = "Trimmed MP4 exported successfully."
+                    status = "MP4 export completed and saved."
                 } catch (e: Exception) {
                     status = "MP4 export failed: ${e.message ?: "Unknown error"}"
                 } finally { busy = false }
@@ -549,21 +552,30 @@ private suspend fun exportTrimmedVideo(context: android.content.Context, uris: L
             val voiceFile = narrationTrackFile?.takeIf { it.exists() && it.length() > 0L }
             val sequences = mutableListOf(EditedMediaItemSequence(timelineItems))
             if (voiceFile != null) {
+                // Read the WAV duration before clipping: a clip end beyond the source duration
+                // can make Transformer fail on some Android media implementations.
+                val narrationDurationMs = readAudioDurationMs(context, Uri.fromFile(voiceFile))
+                val narrationClipEndMs = minOf(narrationDurationMs, outputDurationMs)
                 val narrationMediaItem = MediaItem.Builder().setUri(Uri.fromFile(voiceFile)).setClippingConfiguration(
-                    MediaItem.ClippingConfiguration.Builder().setStartPositionMs(0L).setEndPositionMs(outputDurationMs).build()
+                    MediaItem.ClippingConfiguration.Builder().setStartPositionMs(0L).setEndPositionMs(narrationClipEndMs).build()
                 ).build()
                 val narrationItem = EditedMediaItem.Builder(narrationMediaItem).setEffects(Effects(createVolumeProcessors(narrationVolume), emptyList())).build()
                 sequences.add(EditedMediaItemSequence(listOf(narrationItem)))
             }
             if (musicTrackUri != null) {
-                // Fade the music at its own end when its duration is shorter than the video.
-                val musicDurationMs = runCatching { readAudioDurationMs(context, musicTrackUri) }
-                    .getOrNull()?.coerceAtMost(outputDurationMs) ?: outputDurationMs
-                val musicItem = EditedMediaItem.Builder(
+                // Only apply source clipping when metadata is readable. Never set an end time
+                // beyond an unknown/short source duration.
+                val detectedMusicDurationMs = runCatching { readAudioDurationMs(context, musicTrackUri) }.getOrNull()
+                val musicDurationMs = detectedMusicDurationMs?.coerceAtMost(outputDurationMs) ?: outputDurationMs
+                val musicMediaItem = if (detectedMusicDurationMs != null) {
                     MediaItem.Builder().setUri(musicTrackUri).setClippingConfiguration(
                         MediaItem.ClippingConfiguration.Builder().setStartPositionMs(0L).setEndPositionMs(musicDurationMs).build()
                     ).build()
-                ).setEffects(Effects(createVolumeProcessors(musicVolume, musicDurationMs, musicFadeInMs, musicFadeOutMs), emptyList())).build()
+                } else {
+                    MediaItem.fromUri(musicTrackUri)
+                }
+                val musicItem = EditedMediaItem.Builder(musicMediaItem)
+                    .setEffects(Effects(createVolumeProcessors(musicVolume, musicDurationMs, musicFadeInMs, musicFadeOutMs), emptyList())).build()
                 sequences.add(EditedMediaItemSequence(listOf(musicItem)))
             }
             require(sequences.isNotEmpty()) { "No media sequence to export." }
@@ -715,6 +727,9 @@ private fun validateSrt(content: String): String? {
         val match = timestamp.matchEntire(lines[1].trim())
             ?: return "Cue " + (index + 1) + ": invalid timestamp format."
         val values = match.groupValues.drop(1).map { it.toLong() }
+        if (values[1] > 59L || values[2] > 59L || values[5] > 59L || values[6] > 59L) {
+            return "Cue " + (index + 1) + ": minutes and seconds must be between 00 and 59."
+        }
         val start = ((values[0] * 60 + values[1]) * 60 + values[2]) * 1000 + values[3]
         val end = ((values[4] * 60 + values[5]) * 60 + values[6]) * 1000 + values[7]
         if (end <= start) return "Cue " + (index + 1) + ": end must be after start."
