@@ -226,49 +226,6 @@ private fun StudioScreen(prefs: android.content.SharedPreferences) {
                 Text("MOVIE RECAP • MULTILINGUAL VOICE", style = MaterialTheme.typography.labelLarge)
                 Button(onClick = { picker.launch(arrayOf("video/*")) }, modifier = Modifier.fillMaxWidth()) { Text("Import MP4 / MKV / MOV") }
                 Text(if (timelineClips.isEmpty()) "No video selected" else "Timeline: " + timelineClips.size + " clip(s)")
-                timelineClips.forEachIndexed { index, clip ->
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                        Text((index + 1).toString() + ". " + (clip.lastPathSegment ?: "Video clip"), modifier = Modifier.weight(1f), maxLines = 1)
-                        TextButton(enabled = index > 0 && !busy, onClick = {
-                            val item = timelineClips.removeAt(index)
-                            timelineClips.add(index - 1, item)
-                            videoUri = timelineClips.firstOrNull()
-                            videoUri?.let { first ->
-                                scope.launch {
-                                    runCatching { withContext(Dispatchers.IO) { readVideoDurationSeconds(context, first) } }
-                                        .onSuccess { trimStart = "0"; trimEnd = it.toString() }
-                                        .onFailure { status = "Could not refresh first clip duration: " + (it.message ?: "unknown error") }
-                                }
-                            }
-                        }) { Text("↑") }
-                        TextButton(enabled = index < timelineClips.lastIndex && !busy, onClick = {
-                            val item = timelineClips.removeAt(index)
-                            timelineClips.add(index + 1, item)
-                            videoUri = timelineClips.firstOrNull()
-                            videoUri?.let { first ->
-                                scope.launch {
-                                    runCatching { withContext(Dispatchers.IO) { readVideoDurationSeconds(context, first) } }
-                                        .onSuccess { trimStart = "0"; trimEnd = it.toString() }
-                                        .onFailure { status = "Could not refresh first clip duration: " + (it.message ?: "unknown error") }
-                                }
-                            }
-                        }) { Text("↓") }
-                        TextButton(enabled = !busy, onClick = {
-                            timelineClips.removeAt(index)
-                            videoUri = timelineClips.firstOrNull()
-                            videoUri?.let { first ->
-                                scope.launch {
-                                    runCatching { withContext(Dispatchers.IO) { readVideoDurationSeconds(context, first) } }
-                                        .onSuccess { trimStart = "0"; trimEnd = it.toString() }
-                                        .onFailure { status = "Could not refresh first clip duration: " + (it.message ?: "unknown error") }
-                                }
-                            } ?: run {
-                                trimStart = "0"
-                                trimEnd = "60"
-                            }
-                        }) { Text("×") }
-                    }
-                }
                 var selectedTimelineIndex by remember { mutableIntStateOf(0) }
                 EditorTimelinePanel(
                     clipNames = timelineClips.map { it.lastPathSegment ?: "Video clip" },
@@ -282,15 +239,15 @@ private fun StudioScreen(prefs: android.content.SharedPreferences) {
                             val moved = timelineClips.removeAt(from)
                             timelineClips.add(to, moved)
                             selectedTimelineIndex = to
-                            videoUri = timelineClips.firstOrNull()
-                            status = "Timeline clip order updated. Export will use this order."
+                            videoUri = timelineClips.getOrNull(to)
+                            status = "Timeline clip order updated. Selected clip preview updated."
                         }
                     },
                     onDelete = { index ->
                         if (index in timelineClips.indices && !busy) {
                             timelineClips.removeAt(index)
-                            selectedTimelineIndex = (index - 1).coerceAtLeast(0)
-                            videoUri = timelineClips.firstOrNull()
+                            selectedTimelineIndex = index.coerceAtMost(timelineClips.lastIndex).coerceAtLeast(0)
+                            videoUri = timelineClips.getOrNull(selectedTimelineIndex)
                             status = "Clip removed from timeline."
                         }
                     }
