@@ -6,6 +6,14 @@ package com.raj.aimoviestudio
  */
 enum class TrackKind { VIDEO, AUDIO, VOICE, MUSIC, TEXT, SUBTITLE, EFFECT, OVERLAY }
 enum class SegmentKind { VIDEO, AUDIO, VOICE, MUSIC, TEXT, SUBTITLE, EFFECT, FREEZE_FRAME }
+enum class EffectType { BLUR, GAUSSIAN_BLUR, BRIGHTNESS, CONTRAST, SATURATION, GRAYSCALE, SEPIA, VIGNETTE }
+enum class KeyframeProperty { POSITION_X, POSITION_Y, SCALE, ROTATION, OPACITY, VOLUME } 
+data class TimelineKeyframe(val timeUs: Long, val property: KeyframeProperty, val value: Float) {
+    init { require(timeUs >= 0L); require(value.isFinite()) }
+}
+data class TimelineEffect(val id: String, val type: EffectType, val intensity: Float = 1f) {
+    init { require(id.isNotBlank()); require(intensity in 0f..1f) }
+}
 
 data class TimelineTrack(
     val id: String,
@@ -34,7 +42,7 @@ data class TimelineSegment(
         require(startUs >= 0L) { "Segment start cannot be negative." }
         require(durationUs > 0L) { "Segment duration must be positive." }
         require(sourceInUs >= 0L) { "Source in-point cannot be negative." }
-        require(volume in 0f..2f) { "Volume must be between 0 and 2." }
+        require(volume in 0f..2f) { "Volume must be between 0 and 2." }\n        require(speed in 0.25f..4f) { "Speed must be between 0.25x and 4x." }\n        require(opacity in 0f..1f) { "Opacity must be between 0 and 1." }\n        require(keyframes.all { it.timeUs <= durationUs }) { "Keyframes must be inside the segment." }
         if (kind == SegmentKind.FREEZE_FRAME) require(freezeAtUs != null && freezeAtUs >= 0L)
     }
 }
@@ -49,7 +57,7 @@ data class TimelineProject(
         val trackIds = tracks.map { it.id }.toSet()
         if (segments.any { it.trackId !in trackIds }) return "Every segment must belong to an existing track."
         if (segments.any { it.startUs < 0 || it.durationUs <= 0 || it.endUs < it.startUs }) return "Invalid segment timing."
-        if (segments.any { it.volume !in 0f..2f }) return "Invalid segment volume."
+        if (segments.any { it.volume !in 0f..2f }) return "Invalid segment volume."\n        if (segments.any { it.speed !in 0.25f..4f || it.opacity !in 0f..1f }) return "Invalid speed or opacity."\n        if (segments.any { it.keyframes.any { frame -> frame.timeUs > it.durationUs } }) return "Keyframe outside segment duration."
         return null
     }
 
@@ -114,6 +122,33 @@ data class TimelineProject(
             freezeAtUs = source.sourceInUs + (atProjectTimeUs - source.startUs)
         )
         return copy(segments = segments + freeze)
+    }
+
+    fun withSpeed(segmentId: String, speed: Float): TimelineProject {
+        require(speed in 0.25f..4f) { "Speed must be between 0.25x and 4x." }
+        require(segments.any { it.id == segmentId }) { "Segment not found." }
+        return copy(segments = segments.map { if (it.id == segmentId) it.copy(speed = speed) else it })
+    }
+
+    fun withOpacity(segmentId: String, opacity: Float): TimelineProject {
+        require(opacity in 0f..1f) { "Opacity must be between 0 and 1." }
+        require(segments.any { it.id == segmentId }) { "Segment not found." }
+        return copy(segments = segments.map { if (it.id == segmentId) it.copy(opacity = opacity) else it })
+    }
+
+    fun addEffect(segmentId: String, effect: TimelineEffect): TimelineProject {
+        require(segments.any { it.id == segmentId }) { "Segment not found." }
+        require(segments.none { segment -> segment.effects.any { it.id == effect.id } }) { "Effect ID must be unique within the project." }
+        return copy(segments = segments.map {
+            if (it.id == segmentId) it.copy(effects = it.effects + effect) else it
+        })
+    }
+
+    fun addKeyframe(segmentId: String, keyframe: TimelineKeyframe): TimelineProject {
+        val target = segments.firstOrNull { it.id == segmentId } ?: error("Segment not found.")
+        require(keyframe.timeUs <= target.durationUs) { "Keyframe must be inside segment duration." }
+        val frames = target.keyframes.filterNot { it.timeUs == keyframe.timeUs && it.property == keyframe.property } + keyframe
+        return copy(segments = segments.map { if (it.id == segmentId) it.copy(keyframes = frames.sortedBy { frame -> frame.timeUs }) else it })
     }
 
     fun withVolume(segmentId: String, volume: Float): TimelineProject {
