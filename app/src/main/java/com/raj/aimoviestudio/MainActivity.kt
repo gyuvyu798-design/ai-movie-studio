@@ -269,6 +269,29 @@ private fun StudioScreen(prefs: android.content.SharedPreferences) {
                         }) { Text("×") }
                     }
                 }
+                var selectedTimelineIndex by remember { mutableIntStateOf(0) }
+                EditorTimelinePanel(
+                    clipNames = timelineClips.map { it.lastPathSegment ?: "Video clip" },
+                    selectedIndex = selectedTimelineIndex.coerceIn(0, (timelineClips.size - 1).coerceAtLeast(0)),
+                    onSelect = { selectedTimelineIndex = it },
+                    onMove = { from, to ->
+                        if (from in timelineClips.indices && to in timelineClips.indices && !busy) {
+                            val moved = timelineClips.removeAt(from)
+                            timelineClips.add(to, moved)
+                            selectedTimelineIndex = to
+                            videoUri = timelineClips.firstOrNull()
+                            status = "Timeline clip order updated. Export will use this order."
+                        }
+                    },
+                    onDelete = { index ->
+                        if (index in timelineClips.indices && !busy) {
+                            timelineClips.removeAt(index)
+                            selectedTimelineIndex = (index - 1).coerceAtLeast(0)
+                            videoUri = timelineClips.firstOrNull()
+                            status = "Clip removed from timeline."
+                        }
+                    }
+                )
                 videoUri?.let { uri ->
                     val player = remember(uri) { ExoPlayer.Builder(context).build().apply { setMediaItem(MediaItem.fromUri(uri)); prepare() } }
                     DisposableEffect(player) { onDispose { player.release() } }
