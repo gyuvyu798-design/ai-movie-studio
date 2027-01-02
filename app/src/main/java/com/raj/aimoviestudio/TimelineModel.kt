@@ -124,7 +124,7 @@ data class TimelineProject(
 
     fun delete(segmentId: String): TimelineProject {
         require(segments.any { it.id == segmentId }) { "Segment not found." }
-        return copy(segments.filterNot { it.id == segmentId })
+        return copy(segments = segments.filterNot { it.id == segmentId })
     }
 
     fun addFreezeFrame(segmentId: String, atProjectTimeUs: Long, freezeDurationUs: Long, newId: String): TimelineProject {
