@@ -273,7 +273,10 @@ private fun StudioScreen(prefs: android.content.SharedPreferences) {
                 EditorTimelinePanel(
                     clipNames = timelineClips.map { it.lastPathSegment ?: "Video clip" },
                     selectedIndex = selectedTimelineIndex.coerceIn(0, (timelineClips.size - 1).coerceAtLeast(0)),
-                    onSelect = { selectedTimelineIndex = it },
+                    onSelect = { index ->
+                        selectedTimelineIndex = index
+                        videoUri = timelineClips.getOrNull(index)
+                    },
                     onMove = { from, to ->
                         if (from in timelineClips.indices && to in timelineClips.indices && !busy) {
                             val moved = timelineClips.removeAt(from)
