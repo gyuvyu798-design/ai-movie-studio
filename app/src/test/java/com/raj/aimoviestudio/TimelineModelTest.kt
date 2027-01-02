@@ -55,4 +55,33 @@ class TimelineModelTest {
         try { project.withVolume("clip", 2.1f); fail("Expected invalid volume rejection") }
         catch (_: IllegalArgumentException) { }
     }
+    @Test fun speedAndOpacityAreStoredAndBounded() {
+        val changed = project.withSpeed("clip", 2f).withOpacity("clip", 0.5f).segments.single()
+        assertEquals(2f, changed.speed)
+        assertEquals(0.5f, changed.opacity)
+        try { project.withSpeed("clip", 5f); fail("Expected invalid speed rejection") }
+        catch (_: IllegalArgumentException) { }
+    }
+
+    @Test fun effectCanBeAddedToSegment() {
+        val result = project.addEffect("clip", TimelineEffect("blur-1", EffectType.GAUSSIAN_BLUR, 0.4f))
+        assertEquals(EffectType.GAUSSIAN_BLUR, result.segments.single().effects.single().type)
+    }
+
+    @Test fun keyframesAreSortedAndSamePropertyTimeIsReplaced() {
+        val result = project.addKeyframe("clip", TimelineKeyframe(8_000_000L, KeyframeProperty.SCALE, 1.5f))
+            .addKeyframe("clip", TimelineKeyframe(2_000_000L, KeyframeProperty.OPACITY, 0.5f))
+            .addKeyframe("clip", TimelineKeyframe(8_000_000L, KeyframeProperty.SCALE, 2f))
+        val frames = result.segments.single().keyframes
+        assertEquals(listOf(2_000_000L, 8_000_000L), frames.map { it.timeUs })
+        assertEquals(2f, frames.last().value)
+    }
+
+    @Test fun keyframeBeyondSegmentIsRejected() {
+        try {
+            project.addKeyframe("clip", TimelineKeyframe(11_000_000L, KeyframeProperty.SCALE, 1f))
+            fail("Expected keyframe range rejection")
+        } catch (_: IllegalArgumentException) { }
+    }
+
 }
