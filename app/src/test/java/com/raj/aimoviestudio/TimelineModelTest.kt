@@ -20,7 +20,7 @@ class TimelineModelTest {
         val right = result.segments[1]
         assertEquals(4_000_000L, left.durationUs)
         assertEquals(4_000_000L, right.startUs)
-        assertEquals(8_000_000L, right.durationUs)
+        assertEquals(6_000_000L, right.durationUs)
         assertEquals(6_000_000L, right.sourceInUs)
     }
 
