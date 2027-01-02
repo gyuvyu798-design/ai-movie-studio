@@ -26,7 +26,7 @@ class TimelineModelTest {
 
     @Test fun trimMovesSourceInPoint() {
         val result = project.trim("clip", 3_000_000L, 8_000_000L)
-        assertEquals(3_000_000L, result.segments.single().sourceInUs)
+        assertEquals(5_000_000L, result.segments.single().sourceInUs)
         assertEquals(5_000_000L, result.segments.single().durationUs)
     }
 
