@@ -87,7 +87,7 @@ data class TimelineProject(
             id = rightId,
             startUs = atProjectTimeUs,
             durationUs = original.durationUs - leftDuration,
-            sourceInUs = if (original.kind == SegmentKind.FREEZE_FRAME) original.sourceInUs else original.sourceInUs + leftDuration,
+            sourceInUs = if (original.kind == SegmentKind.FREEZE_FRAME) original.sourceInUs else original.sourceInUs + (leftDuration * original.speed).toLong(),
             keyframes = original.keyframes.filter { it.timeUs >= leftDuration }.map { it.copy(timeUs = it.timeUs - leftDuration) }
         )
         val left = original.copy(
@@ -107,7 +107,7 @@ data class TimelineProject(
             if (segment.id != segmentId) segment else segment.copy(
                 startUs = newStartUs,
                 durationUs = newEndUs - newStartUs,
-                sourceInUs = if (segment.kind == SegmentKind.FREEZE_FRAME) segment.sourceInUs else segment.sourceInUs + shift,
+                sourceInUs = if (segment.kind == SegmentKind.FREEZE_FRAME) segment.sourceInUs else segment.sourceInUs + (shift * segment.speed).toLong(),
                 keyframes = segment.keyframes.filter { it.timeUs in shift..(newEndUs - old.startUs) }
                     .map { it.copy(timeUs = it.timeUs - shift) }
             )
@@ -133,7 +133,7 @@ data class TimelineProject(
         val source = segments.firstOrNull { it.id == segmentId } ?: error("Segment not found.")
         require(source.kind == SegmentKind.VIDEO) { "Freeze frame can only be created from a video segment." }
         require(atProjectTimeUs in source.startUs until source.endUs) { "Freeze point must be inside the video segment." }
-        val sourceTime = source.sourceInUs + (atProjectTimeUs - source.startUs)
+        val sourceTime = source.sourceInUs + ((atProjectTimeUs - source.startUs) * source.speed).toLong()
         val freeze = TimelineSegment(
             id = newId, trackId = source.trackId, kind = SegmentKind.FREEZE_FRAME,
             startUs = atProjectTimeUs, durationUs = freezeDurationUs,
