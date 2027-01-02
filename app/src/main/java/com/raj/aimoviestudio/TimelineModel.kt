@@ -45,6 +45,29 @@ data class TimelineSegment(
 ) {
     val endUs: Long get() = startUs + durationUs
 
+    /**
+     * Returns a linearly interpolated keyframe value at segment-local time.
+     * Before the first keyframe and after the last keyframe, the nearest
+     * keyframe value is held. If no keyframe exists, the caller default wins.
+     */
+    fun valueAt(property: KeyframeProperty, timeUs: Long, defaultValue: Float): Float {
+        require(timeUs >= 0L) { "Keyframe query time cannot be negative." }
+        require(defaultValue.isFinite()) { "Default value must be finite." }
+        val frames = keyframes.asSequence()
+            .filter { it.property == property }
+            .sortedBy { it.timeUs }
+            .toList()
+        if (frames.isEmpty()) return defaultValue
+        if (timeUs <= frames.first().timeUs) return frames.first().value
+        if (timeUs >= frames.last().timeUs) return frames.last().value
+        val rightIndex = frames.indexOfFirst { it.timeUs >= timeUs }
+        val left = frames[rightIndex - 1]
+        val right = frames[rightIndex]
+        if (timeUs == right.timeUs) return right.value
+        val fraction = (timeUs - left.timeUs).toFloat() / (right.timeUs - left.timeUs).toFloat()
+        return left.value + (right.value - left.value) * fraction
+    }
+
     init {
         require(id.isNotBlank()) { "Segment ID cannot be blank." }
         require(trackId.isNotBlank()) { "Track ID cannot be blank." }
