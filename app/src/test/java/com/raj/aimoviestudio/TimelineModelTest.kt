@@ -102,4 +102,18 @@ class TimelineModelTest {
         assertEquals(10_000_000L, result.segments.last().freezeAtUs)
     }
 
+    @Test fun keyframeInterpolationUsesLinearValuesAndHoldsEndpoints() {
+        val animated = clip.copy(keyframes = listOf(
+            TimelineKeyframe(2_000_000L, KeyframeProperty.OPACITY, 0.2f),
+            TimelineKeyframe(8_000_000L, KeyframeProperty.OPACITY, 0.8f)
+        ))
+        assertEquals(0.2f, animated.valueAt(KeyframeProperty.OPACITY, 0L, 1f), 0.0001f)
+        assertEquals(0.5f, animated.valueAt(KeyframeProperty.OPACITY, 5_000_000L, 1f), 0.0001f)
+        assertEquals(0.8f, animated.valueAt(KeyframeProperty.OPACITY, 10_000_000L, 1f), 0.0001f)
+    }
+
+    @Test fun keyframeInterpolationUsesDefaultWhenPropertyHasNoFrames() {
+        assertEquals(1.25f, clip.valueAt(KeyframeProperty.SCALE, 3_000_000L, 1.25f), 0.0001f)
+    }
+
 }
