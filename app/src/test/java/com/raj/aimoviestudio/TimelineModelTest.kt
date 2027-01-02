@@ -84,4 +84,22 @@ class TimelineModelTest {
         } catch (_: IllegalArgumentException) { }
     }
 
+    @Test fun splitUsesPlaybackSpeedForRightSourceOffset() {
+        val fast = project.withSpeed("clip", 2f)
+        val result = fast.split("clip", 4_000_000L, "clip-right")
+        assertEquals(10_000_000L, result.segments.last().sourceInUs)
+    }
+
+    @Test fun trimUsesPlaybackSpeedForSourceOffset() {
+        val fast = project.withSpeed("clip", 2f)
+        val result = fast.trim("clip", 3_000_000L, 8_000_000L)
+        assertEquals(8_000_000L, result.segments.single().sourceInUs)
+    }
+
+    @Test fun freezeFrameUsesPlaybackSpeedForSourceFrame() {
+        val fast = project.withSpeed("clip", 2f)
+        val result = fast.addFreezeFrame("clip", 4_000_000L, 2_000_000L, "freeze")
+        assertEquals(10_000_000L, result.segments.last().freezeAtUs)
+    }
+
 }
